@@ -26,28 +26,25 @@ pub fn run_desktop(initial_file: Option<std::path::PathBuf>) -> eframe::Result {
 }
 
 /// Android `GameActivity` native entry point (`aarch64-linux-android`).
-#[cfg(feature = "android")]
+#[cfg(all(feature = "android", target_os = "android"))]
 #[no_mangle]
-pub fn android_main(app: android_activity::AndroidApp) {
-    #[cfg(target_os = "android")]
-    {
-        let _ = tracing_subscriber::fmt()
-            .with_env_filter(tracing_subscriber::EnvFilter::from_default_env())
-            .try_init();
+pub fn android_main(app: winit::platform::android::activity::AndroidApp) {
+    use winit::platform::android::EventLoopBuilderExtAndroid;
 
-        let mut options = eframe::NativeOptions::default();
-        options.android_app = Some(app);
+    let _ = tracing_subscriber::fmt()
+        .with_env_filter(tracing_subscriber::EnvFilter::from_default_env())
+        .try_init();
 
-        let _ = eframe::run_native(
-            "Aegisub-Rust",
-            options,
-            Box::new(|cc| Ok(Box::new(AegisubApp::new(cc, None)))),
-        );
-    }
-    #[cfg(not(target_os = "android"))]
-    {
-        let _ = app;
-    }
+    let mut options = eframe::NativeOptions::default();
+    options.event_loop_builder = Some(Box::new(move |builder| {
+        builder.with_android_app(app);
+    }));
+
+    let _ = eframe::run_native(
+        "Aegisub-Rust",
+        options,
+        Box::new(|cc| Ok(Box::new(AegisubApp::new(cc, None)))),
+    );
 }
 
 #[cfg(test)]

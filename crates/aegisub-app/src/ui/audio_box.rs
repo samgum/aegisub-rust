@@ -262,7 +262,7 @@ pub fn show_audio_box(
             .show_ui(ui, |ui| {
                 for &pct in &PLAYBACK_SPEED_PRESETS {
                     if ui
-                        .selectable_label(cur_speed_pct == pct, format!("{pct}%"))
+                        .selectable_label(cur_speed_pct == pct as i32, format!("{pct}%"))
                         .clicked()
                     {
                         ctx.set_int_option("Audio/Playback Speed", pct as i64);
@@ -273,7 +273,7 @@ pub fn show_audio_box(
     });
 
     // Main Audio Display Canvas + Right-Side Sliders
-    let canvas_height = if touch_friendly { 148.0 } else { 126.0 };
+    let canvas_height: f32 = if touch_friendly { 148.0 } else { 126.0 };
     ui.horizontal(|ui| {
         let canvas_w = (ui.available_width() - 120.0).max(180.0);
         let tile_w = (canvas_w.round() as usize).clamp(64, 2048);

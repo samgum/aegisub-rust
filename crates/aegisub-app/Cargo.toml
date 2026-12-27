@@ -20,7 +20,7 @@ required-features = ["desktop"]
 [features]
 default = ["desktop"]
 desktop = ["dep:rfd"]
-android = ["dep:android-activity", "eframe/android-game-activity"]
+android = ["dep:winit", "eframe/android-game-activity"]
 
 [dependencies]
 aegisub-core.workspace = true
@@ -37,10 +37,9 @@ aegisub-automation.workspace = true
 aegisub-commands.workspace = true
 
 egui.workspace = true
-egui_extras.workspace = true
 eframe.workspace = true
 rfd = { workspace = true, optional = true }
-android-activity = { version = "0.6", features = ["game-activity"], optional = true }
+winit = { version = "0.30", default-features = false, features = ["android-game-activity"], optional = true }
 
 serde.workspace = true
 serde_json.workspace = true

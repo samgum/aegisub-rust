@@ -605,7 +605,7 @@ pub fn show_edit_box(
         let char_range = cr.as_sorted_char_range();
         let start_b = char_index_to_byte_offset(&text, char_range.start);
         let end_b = char_index_to_byte_offset(&text, char_range.end);
-        let primary_b = char_index_to_byte_offset(&text, cr.primary.index);
+        let primary_b = char_index_to_byte_offset(&text, cr.primary.ccursor.index);
         ctx.edit_cursor_pos = primary_b;
         ctx.edit_sel_start = start_b;
         ctx.edit_sel_end = end_b;

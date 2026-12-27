@@ -204,10 +204,12 @@ pub fn apply_visual_tag_edits(
         if let Some(AssDialogueBlock::Override(first_ovr)) = blocks.first_mut() {
             first_ovr.tags.extend(new_tags);
         } else {
-            blocks.insert(
-                0,
-                AssDialogueBlock::Override(AssDialogueBlockOverride { tags: new_tags }),
-            );
+            let mut ovr = AssDialogueBlockOverride {
+                text: String::new(),
+                tags: new_tags,
+            };
+            ovr.text = ovr.get_text();
+            blocks.insert(0, AssDialogueBlock::Override(ovr));
         }
 
         let updated = update_text(&blocks);

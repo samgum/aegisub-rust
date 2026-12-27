@@ -845,7 +845,7 @@ fn show_color_picker_dialog(
             hsl_changed |= ui.add(egui::Slider::new(&mut s, 0..=255).text("S")).changed();
             hsl_changed |= ui.add(egui::Slider::new(&mut l, 0..=255).text("L")).changed();
             if hsl_changed {
-                let (r, g, b) = hsl_to_rgb(h, s, l);
+                let (r, g, b) = hsl_to_rgb(h as i32, s as i32, l as i32);
                 rgb = [r, g, b];
                 changed = true;
             }
@@ -858,7 +858,7 @@ fn show_color_picker_dialog(
             hsv_changed |= ui.add(egui::Slider::new(&mut vs, 0..=255).text("S")).changed();
             hsv_changed |= ui.add(egui::Slider::new(&mut vv, 0..=255).text("V")).changed();
             if hsv_changed {
-                let (r, g, b) = hsv_to_rgb(vh, vs, vv);
+                let (r, g, b) = hsv_to_rgb(vh as i32, vs as i32, vv as i32);
                 rgb = [r, g, b];
                 changed = true;
             }
@@ -1323,6 +1323,7 @@ fn show_jump_to_dialog(
         return;
     }
     let mut open = st.jump_to_open;
+    let mut should_close = false;
     egui::Window::new("Jump To")
         .open(&mut open)
         .resizable(false)
@@ -1333,7 +1334,7 @@ fn show_jump_to_dialog(
                 if ui.button("Jump Frame").clicked() {
                     ctx.video.jump_to_frame(st.jump_frame);
                     ctx.sync_audio_keyframes_and_video_pos();
-                    open = false;
+                    should_close = true;
                 }
             });
             ui.horizontal(|ui| {
@@ -1343,11 +1344,11 @@ fn show_jump_to_dialog(
                     let ms = Time::from_ass_str(&st.jump_time_buf).ms();
                     ctx.video.jump_to_time(ms, TimeMode::Exact);
                     ctx.sync_audio_keyframes_and_video_pos();
-                    open = false;
+                    should_close = true;
                 }
             });
         });
-    st.jump_to_open = open;
+    st.jump_to_open = open && !should_close;
 }
 
 fn show_kanji_timer_dialog(
@@ -2848,6 +2849,7 @@ fn show_custom_ar_dialog(
         return;
     }
     let mut open = st.custom_ar_open;
+    let mut should_close = false;
     egui::Window::new("Custom Aspect Ratio")
         .open(&mut open)
         .resizable(false)
@@ -2872,8 +2874,8 @@ fn show_custom_ar_dialog(
             });
             if ui.button("Apply").clicked() {
                 ctx.video.set_custom_aspect_ratio(st.custom_ar_value);
-                open = false;
+                should_close = true;
             }
         });
-    st.custom_ar_open = open;
+    st.custom_ar_open = open && !should_close;
 }

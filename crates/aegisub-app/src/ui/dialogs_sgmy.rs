@@ -398,7 +398,11 @@ pub fn ass_file_to_shadow(file: &AssFile) -> DocumentShadow {
         .iter()
         .map(|i| (i.key.clone(), i.value.clone()))
         .collect();
-    sh.styles_raw = file.styles.iter().map(|s| s.get_entry_data()).collect();
+    sh.styles_raw = file
+        .styles
+        .iter()
+        .map(|s| s.get_entry_data().to_string())
+        .collect();
     for (idx, ev) in file.events.iter().enumerate() {
         let uid = if ev.sync_uid != 0 {
             ev.sync_uid
@@ -1872,7 +1876,7 @@ fn show_fix_errors_dialog(
         st.fix_errors_status = format!(
             "Overlaps: {}, Gaps: {}, Short: {}, Long: {}, Empty removed: {}, Trailing WS: {}",
             rep.overlaps_trimmed,
-            rep.short_gaps_adjusted,
+            rep.short_gaps_fixed,
             rep.short_durations_extended,
             rep.long_durations_trimmed,
             rep.empty_lines_removed,

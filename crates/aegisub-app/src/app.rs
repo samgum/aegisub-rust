@@ -222,7 +222,7 @@ impl DialogState {
                     {
                         if let Some(prov) = ctx.audio.provider() {
                             let r = ctx.active_audio_primary_range();
-                            match save_audio_clip(prov.as_ref(), &p, r.begin() as i64, r.end() as i64) {
+                            match save_audio_clip(prov.as_ref(), &p, r.begin(), r.end()) {
                                 Ok(()) => ctx.set_status(format!("Saved audio clip: {}", p.display())),
                                 Err(e) => ctx.set_status(format!("Audio clip save error: {e}")),
                             }
@@ -1383,7 +1383,7 @@ fn show_file_path_modal(
                 FilePathModalKind::SaveAudioClip => {
                     if let Some(prov) = ctx.audio.provider() {
                         let r = ctx.active_audio_primary_range();
-                        let _ = save_audio_clip(prov.as_ref(), &p, r.begin() as i64, r.end() as i64);
+                        let _ = save_audio_clip(prov.as_ref(), &p, r.begin(), r.end());
                     }
                 }
                 FilePathModalKind::OpenKeyframes => {
