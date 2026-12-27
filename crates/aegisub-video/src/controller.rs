@@ -224,6 +224,7 @@ pub struct VideoController {
     ar_type: AspectRatioType,
     ar_value: f64,
     zoom: f64,
+    auto_fit: bool,
     overscan_mask: bool,
     pan_offset: (f32, f32),
     large_jump_frames: i32,
@@ -251,6 +252,7 @@ impl VideoController {
             ar_type: AspectRatioType::Default,
             ar_value: 1.0,
             zoom: 1.0,
+            auto_fit: true,
             overscan_mask: false,
             pan_offset: (0.0, 0.0),
             large_jump_frames: 50,
@@ -271,6 +273,8 @@ impl VideoController {
         let async_prov = AsyncVideoProvider::new(provider);
         self.provider = Some(async_prov);
         self.frame_n = 0;
+        self.auto_fit = true;
+        self.reset_pan();
         self.ar_type = AspectRatioType::Default;
         self.ar_value = self.ar_from_type(AspectRatioType::Default);
         self.request_current_frame();
@@ -620,16 +624,31 @@ impl VideoController {
         (disp_w, disp_h)
     }
 
+    /// Follow panel and DPI changes until an explicit zoom is selected.
+    pub fn fit_window(&mut self) {
+        self.auto_fit = true;
+        self.reset_pan();
+    }
+
+    pub fn is_fitting(&self) -> bool { self.auto_fit }
+
+    pub fn update_fit_zoom(&mut self, fit: f64) {
+        if self.auto_fit && fit.is_finite() && fit > 0.0 {
+            self.zoom = fit;
+        }
+    }
+
     /// Current viewport zoom factor (default `1.0`).
     #[inline]
     pub fn zoom(&self) -> f64 {
         self.zoom
     }
 
-    /// Set viewport zoom factor (clamped to `[0.125, 8.0]`).
+    /// Set viewport zoom factor (clamped to `[0.03125, 8.0]`).
     pub fn set_zoom(&mut self, zoom: f64) {
         if zoom.is_finite() {
-            self.zoom = zoom.clamp(0.125, 8.0);
+            self.auto_fit = false;
+            self.zoom = zoom.clamp(0.03125, 8.0);
         }
     }
 

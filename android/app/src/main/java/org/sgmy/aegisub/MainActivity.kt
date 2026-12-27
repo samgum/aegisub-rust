@@ -1,243 +1,108 @@
 package org.sgmy.aegisub
 
 import android.content.Intent
-import android.net.Uri
 import android.os.Bundle
-import android.util.Log
 import com.google.androidgamesdk.GameActivity
-import java.io.File
-import java.lang.ref.WeakReference
+import com.google.androidgamesdk.gametextinput.State as TextState
+import java.util.concurrent.ConcurrentLinkedQueue
 
-/**
- * Main Android entry point for Aegisub-Rust (SGMY Fork v3.5.1), extending [GameActivity]
- * to host the Rust `winit` / `eframe` / `egui` native engine (`libaegisub_app.so`).
- *
- * Bridges Android platform services to Rust:
- * - [SafDocumentHelper] for Storage Access Framework document open/save & cache mirroring.
- * - [AudioTrackBridge] for low-latency 16-bit PCM streaming playback.
- * - Incoming `aegisub-sync://` collaboration deep links and `ACTION_VIEW` subtitle files
- *   persisted into `filesDir/pending_intent_uri.txt` for Rust startup/resume pickup.
- */
 class MainActivity : GameActivity() {
-
     companion object {
-        private const val TAG = "AegisubMainActivity"
-        const val PENDING_INTENT_URI_FILENAME = "pending_intent_uri.txt"
-        const val COLLAB_URI_SCHEME = "aegisub-sync"
-
-        @Volatile
-        private var activeActivityRef: WeakReference<MainActivity>? = null
-
         init {
             System.loadLibrary("aegisub_app")
         }
-
-        /**
-         * Returns the currently active [MainActivity] instance for JNI lookups from Rust.
-         */
-        @JvmStatic
-        fun getInstance(): MainActivity? = activeActivityRef?.get()
     }
 
-    lateinit var safDocumentHelper: SafDocumentHelper
-        private set
-
-    lateinit var audioTrackBridge: AudioTrackBridge
-        private set
+    private val events = ConcurrentLinkedQueue<String>()
+    private val input = ConcurrentLinkedQueue<String>()
+    private lateinit var documents: SafDocumentHelper
+    private lateinit var audio: AudioTrackBridge
+    @Volatile private var resumed = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
-        activeActivityRef = WeakReference(this)
-        safDocumentHelper = SafDocumentHelper(this)
-        audioTrackBridge = AudioTrackBridge(this)
-
-        // Extract startup deep-link / ACTION_VIEW subtitle intent BEFORE super.onCreate()
-        // spawns the native GameActivity thread so Rust can pick it up immediately on boot.
-        handleIncomingIntent(intent)
-
+        // Register before GameActivity starts the Rust thread. This also ensures
+        // both result launchers always register in the same order on recreation.
+        documents = SafDocumentHelper(this) { events.add(it) }
+        audio = AudioTrackBridge(this)
         super.onCreate(savedInstanceState)
-
-        // Register SAF ActivityResultLaunchers during onCreate (before STARTED).
-        safDocumentHelper.register(this)
+        if (savedInstanceState == null) receive(intent)
     }
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
-        handleIncomingIntent(intent)
+        receive(intent)
+    }
+
+    private fun receive(intent: Intent) {
+        if (intent.action != Intent.ACTION_VIEW && intent.action != Intent.ACTION_EDIT) return
+        val uri = intent.data ?: return
+        when (uri.scheme) {
+            "aegisub-sync" -> events.add("INTENT:$uri")
+            "content" -> documents.importDocument(uri, "INTENT")
+        }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        resumed = true
+    }
+
+    override fun onPause() {
+        resumed = false
+        audio.stop()
+        events.add("PAUSE")
+        super.onPause()
     }
 
     override fun onDestroy() {
-        if (::audioTrackBridge.isInitialized) {
-            audioTrackBridge.release()
-        }
-        if (::safDocumentHelper.isInitialized) {
-            safDocumentHelper.shutdown()
-        }
-        if (activeActivityRef?.get() === this) {
-            activeActivityRef = null
-        }
+        resumed = false
+        documents.shutdown()
         super.onDestroy()
+        audio.release()
     }
 
-    // -------------------------------------------------------------------------
-    // Incoming Intent & Deep-Link Handling
-    // -------------------------------------------------------------------------
+    // Invoked via JNI on the Rust event loop thread.
+    fun consumeEvent(): String? = events.poll()
+    fun openDocument(media: Boolean) = documents.open(media)
+    fun createDocument(name: String) = documents.create(name)
+    fun hasDestination(path: String) = documents.hasDestination(path)
+    fun writeDocument(path: String, snapshot: String) = documents.write(path, snapshot)
 
-    private fun handleIncomingIntent(incomingIntent: Intent?) {
-        if (incomingIntent == null) return
-        val action = incomingIntent.action ?: return
-        if (action != Intent.ACTION_VIEW && action != Intent.ACTION_EDIT) return
+    // winit 0.30 handles hardware keys but drops GameTextInput text events.
+    // Keep composition in the IME and send each committed edit exactly once.
+    private var committed = ""
+    fun resetInput() = runOnUiThread {
+        input.clear()
+        resetBuffer()
+    }
 
-        val uri: Uri = incomingIntent.data ?: return
-        val scheme = uri.scheme ?: return
+    private fun resetBuffer() {
+        // A preceding character lets IMEs delete text already present in egui.
+        committed = "\u200b"
+        setTextInputState(TextState(committed, 1, 1, -1, -1))
+    }
 
-        when {
-            scheme.equals(COLLAB_URI_SCHEME, ignoreCase = true) -> {
-                val uriText = uri.toString()
-                Log.i(TAG, "Received collaboration deep link: $uriText")
-                writePendingIntentUri(uriText)
-            }
-
-            scheme.equals("file", ignoreCase = true) -> {
-                val rawPath = uri.path
-                if (!rawPath.isNullOrBlank() && File(rawPath).canRead()) {
-                    Log.i(TAG, "Received readable file:// subtitle intent: $rawPath")
-                    writePendingIntentUri(rawPath)
-                } else {
-                    Log.i(TAG, "Copying file:// URI into app cache: $uri")
-                    safDocumentHelper.copyUriToCacheAsync(uri) { cachedFile ->
-                        if (cachedFile != null) {
-                            writePendingIntentUri(cachedFile.absolutePath)
-                        }
-                    }
-                }
-            }
-
-            scheme.equals("content", ignoreCase = true) -> {
-                Log.i(TAG, "Received content:// subtitle intent, copying to cache: $uri")
-                safDocumentHelper.copyUriToCacheAsync(uri) { cachedFile ->
-                    if (cachedFile != null) {
-                        writePendingIntentUri(cachedFile.absolutePath)
-                    } else {
-                        Log.e(TAG, "Failed to cache content:// subtitle URI: $uri")
-                    }
-                }
-            }
-
-            else -> {
-                Log.w(TAG, "Ignoring unsupported VIEW URI scheme: $scheme")
-            }
+    override fun stateChanged(state: TextState, fromIme: Boolean) {
+        if (state.composingRegionStart >= 0 && state.composingRegionEnd > state.composingRegionStart) {
+            return
         }
+        val text = state.text
+        if (text == committed) return
+        val common = text.commonPrefixWith(committed).length
+        val deleted = committed.codePointCount(common, committed.length)
+        input.add("$deleted:" + text.substring(common))
+        committed = text
+        if (text.isEmpty()) resetBuffer()
     }
 
-    private fun writePendingIntentUri(value: String) {
-        val target = File(filesDir, PENDING_INTENT_URI_FILENAME)
-        safDocumentHelper.writeAtomicTextFile(target, value)
-    }
+    fun consumeInput(): String? = input.poll()
 
-    // -------------------------------------------------------------------------
-    // JNI-Ready Storage Access Framework (SAF) & Intent IPC Entry Points
-    // -------------------------------------------------------------------------
+    fun audioStart(rate: Int, channels: Int) = resumed && audio.start(rate, channels)
+    fun audioStop() = audio.stop()
+    fun audioWritePcm16(samples: ShortArray, offset: Int, count: Int): Int =
+        if (resumed) audio.writePcm16(samples, offset, count) else -1
+    fun audioGetPlaybackHeadPosition() = audio.getPlaybackHeadPosition()
 
-    fun openSubtitlePicker() {
-        safDocumentHelper.openSubtitleDocument()
-    }
-
-    fun openMediaPicker() {
-        safDocumentHelper.openMediaDocument()
-    }
-
-    fun saveSubtitlePicker(suggestedName: String, sourceCachePath: String?) {
-        safDocumentHelper.createDocument(
-            suggestedFileName = suggestedName,
-            mimeType = null,
-            sourceCachePath = sourceCachePath
-        )
-    }
-
-    fun writeBackCachedDocument(cachePath: String): Boolean {
-        return safDocumentHelper.writeCacheToUri(cachePath)
-    }
-
-    fun getPendingIntentUriPath(): String {
-        return File(filesDir, PENDING_INTENT_URI_FILENAME).absolutePath
-    }
-
-    fun consumePendingIntentUri(): String? {
-        val file = File(filesDir, PENDING_INTENT_URI_FILENAME)
-        if (!file.isFile) return null
-        return try {
-            val text = file.readText(Charsets.UTF_8).trim()
-            file.delete()
-            text.takeIf { it.isNotEmpty() }
-        } catch (e: Exception) {
-            Log.e(TAG, "Failed to read pending intent URI file", e)
-            null
-        }
-    }
-
-    fun getPendingSafResultPath(): String {
-        return File(filesDir, SafDocumentHelper.PENDING_SAF_RESULT_FILENAME).absolutePath
-    }
-
-    fun consumePendingSafResult(): String? {
-        val file = File(filesDir, SafDocumentHelper.PENDING_SAF_RESULT_FILENAME)
-        if (!file.isFile) return null
-        return try {
-            val text = file.readText(Charsets.UTF_8).trim()
-            file.delete()
-            text.takeIf { it.isNotEmpty() }
-        } catch (e: Exception) {
-            Log.e(TAG, "Failed to read pending SAF result file", e)
-            null
-        }
-    }
-
-    // -------------------------------------------------------------------------
-    // JNI-Ready Low-Latency AudioTrack Entry Points
-    // -------------------------------------------------------------------------
-
-    fun audioStart(sampleRate: Int, channels: Int): Boolean {
-        return audioTrackBridge.start(sampleRate, channels)
-    }
-
-    fun audioPause(): Boolean {
-        return audioTrackBridge.pause()
-    }
-
-    fun audioStop() {
-        audioTrackBridge.stop()
-    }
-
-    fun audioWritePcm16(pcm: ShortArray, offset: Int, count: Int): Int {
-        return audioTrackBridge.writePcm16(pcm, offset, count)
-    }
-
-    fun audioWritePcm16Bytes(pcmBytes: ByteArray, offset: Int, count: Int): Int {
-        return audioTrackBridge.writePcm16Bytes(pcmBytes, offset, count)
-    }
-
-    fun audioGetPlaybackHeadPosition(): Long {
-        return audioTrackBridge.getPlaybackHeadPosition()
-    }
-
-    fun audioGetPlaybackPositionMs(): Long {
-        return audioTrackBridge.getPlaybackPositionMs()
-    }
-
-    fun audioSetVolume(volume: Float): Boolean {
-        return audioTrackBridge.setVolume(volume)
-    }
-
-    fun audioIsPlaying(): Boolean {
-        return audioTrackBridge.isPlaying()
-    }
-
-    fun audioGetNativeSampleRate(): Int {
-        return audioTrackBridge.getNativeOutputSampleRate()
-    }
-
-    fun audioGetNativeFramesPerBuffer(): Int {
-        return audioTrackBridge.getNativeFramesPerBuffer()
-    }
+    fun openVideo(path: String): VideoDecoder = VideoDecoder(path)
 }

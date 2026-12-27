@@ -2,6 +2,11 @@
 //! (SGMY Fork v3.5.1) targeting Windows, macOS, Linux, and Android (`aarch64-linux-android`
 //! via `android-activity` `GameActivity`).
 
+#[cfg(all(feature = "android", target_os = "android"))]
+mod android;
+mod fonts;
+#[cfg(feature = "desktop")]
+mod screenshots;
 pub mod app;
 pub mod async_jobs;
 pub mod bridge;
@@ -40,18 +45,39 @@ pub fn parse_pending_intent_content(raw: &str) -> Option<PathBuf> {
 /// Launch the desktop GUI application (Windows, macOS, Linux).
 #[cfg(feature = "desktop")]
 pub fn run_desktop(initial_file: Option<PathBuf>) -> eframe::Result {
+    run_window(initial_file, None)
+}
+
+#[cfg(feature = "desktop")]
+pub fn run_screenshot_suite(dir: PathBuf) -> eframe::Result {
+    run_window(None, Some(dir))
+}
+
+#[cfg(feature = "desktop")]
+fn run_window(initial_file: Option<PathBuf>, suite: Option<PathBuf>) -> eframe::Result {
+    let icon = eframe::icon_data::from_png_bytes(include_bytes!("../../../assets/icons/aegisub.png"))
+        .expect("embedded application icon");
+    let capture = suite.is_some();
     let options = eframe::NativeOptions {
+        persist_window: !capture,
         viewport: egui::ViewportBuilder::default()
-            .with_inner_size([1366.0, 840.0])
-            .with_min_inner_size([640.0, 480.0])
+            .with_icon(icon)
+            .with_inner_size(if capture { [1680.0, 1050.0] } else { [1366.0, 840.0] })
+            .with_min_inner_size([320.0, 420.0])
             .with_title("Aegisub-Rust (SGMY 3.5.1)"),
         ..Default::default()
     };
 
     eframe::run_native(
-        "Aegisub-Rust",
+        if capture { "Aegisub-Rust Visual QA" } else { "Aegisub-Rust" },
         options,
-        Box::new(move |cc| Ok(Box::new(AegisubApp::new(cc, initial_file)))),
+        Box::new(move |cc| {
+            if let Some(dir) = suite {
+                Ok(Box::new(screenshots::Suite::new(cc, dir)))
+            } else {
+                Ok(Box::new(AegisubApp::new(cc, initial_file)))
+            }
+        }),
     )
 }
 
@@ -85,6 +111,7 @@ pub fn android_main(app: winit::platform::android::activity::AndroidApp) {
     use winit::platform::android::EventLoopBuilderExtAndroid;
 
     init_tracing();
+    android::init(&app);
     let initial_file = consume_android_pending_intent(&app);
 
     let mut options = eframe::NativeOptions::default();

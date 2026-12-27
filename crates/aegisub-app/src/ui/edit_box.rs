@@ -12,6 +12,7 @@
 //!   covering all 13+ ASS syntax styles, live tag calltip bar via `aegisub_core::calltip::get_calltip`,
 //!   and overflow warning badge via `SubtitleOverflowChecker`.
 
+use crate::ui::tr;
 use aegisub_ass::CommitType;
 use aegisub_commands::{AppContext, DialogRequest};
 use aegisub_core::calltip::get_calltip;
@@ -38,6 +39,7 @@ pub struct EditBoxState {
     pub synced_end_ms: i32,
     pub synced_by_frame: bool,
     pub last_commit_id: Option<i32>,
+    overflow_due: Option<std::time::Instant>,
     pub edit_style_requested: Option<String>,
 }
 
@@ -54,6 +56,7 @@ impl Default for EditBoxState {
             synced_end_ms: -1,
             synced_by_frame: false,
             last_commit_id: None,
+            overflow_due: None,
             edit_style_requested: None,
         }
     }
@@ -280,7 +283,7 @@ pub fn show_edit_box(
 
     ctx.clamp_selection();
     let Some(active_idx) = ctx.selection.active_line_idx else {
-        ui.label("No active subtitle line.");
+        ui.label(tr("No active subtitle line."));
         return None;
     };
 
@@ -344,11 +347,11 @@ pub fn show_edit_box(
 
     // Row 1: Comment, Style + Edit Style, Actor, Effect, Char/CPS count
     ui.horizontal_wrapped(|ui| {
-        if ui.checkbox(&mut comment, "Comment").changed() {
+        if ui.checkbox(&mut comment, tr("Comment")).changed() {
             meta_changed = true;
         }
 
-        ui.label("Style:");
+        ui.label(tr("Style:"));
         egui::ComboBox::from_id_salt("edit_box_style_combo")
             .selected_text(&style)
             .width(120.0)
@@ -361,14 +364,14 @@ pub fn show_edit_box(
             });
 
         if ui
-            .small_button("Edit")
-            .on_hover_text("Edit current style")
+            .small_button(tr("Edit"))
+            .on_hover_text(tr("Edit current style"))
             .clicked()
         {
             state.edit_style_requested = Some(style.clone());
         }
 
-        ui.label("Actor:");
+        ui.label(tr("Actor:"));
         if ui
             .add(egui::TextEdit::singleline(&mut actor).desired_width(90.0))
             .changed()
@@ -376,7 +379,7 @@ pub fn show_edit_box(
             meta_changed = true;
         }
 
-        ui.label("Effect:");
+        ui.label(tr("Effect:"));
         if ui
             .add(egui::TextEdit::singleline(&mut effect).desired_width(90.0))
             .changed()
@@ -398,7 +401,7 @@ pub fn show_edit_box(
 
     // Row 2: Layer, Start, End, Duration, Margins, Time/Frame toggle
     ui.horizontal_wrapped(|ui| {
-        ui.label("L:");
+        ui.label(tr("L:"));
         if ui
             .add(egui::DragValue::new(&mut layer).range(0..=999).speed(0.2))
             .changed()
@@ -406,9 +409,9 @@ pub fn show_edit_box(
             meta_changed = true;
         }
 
-        ui.label("Start:");
+        ui.label(tr("Start:"));
         let start_resp =
-            ui.add(egui::TextEdit::singleline(&mut state.start_buf).desired_width(78.0));
+            ui.add(egui::TextEdit::singleline(&mut state.start_buf).font(egui::TextStyle::Monospace).desired_width(92.0));
         if start_resp.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter))
             || start_resp.lost_focus()
         {
@@ -435,8 +438,8 @@ pub fn show_edit_box(
             }
         }
 
-        ui.label("End:");
-        let end_resp = ui.add(egui::TextEdit::singleline(&mut state.end_buf).desired_width(78.0));
+        ui.label(tr("End:"));
+        let end_resp = ui.add(egui::TextEdit::singleline(&mut state.end_buf).font(egui::TextStyle::Monospace).desired_width(92.0));
         if end_resp.lost_focus() {
             if state.by_frame && ctx.video.is_loaded() {
                 if let Ok(f) = state.end_buf.trim().parse::<i32>() {
@@ -455,8 +458,8 @@ pub fn show_edit_box(
             }
         }
 
-        ui.label("Dur:");
-        let dur_resp = ui.add(egui::TextEdit::singleline(&mut state.dur_buf).desired_width(72.0));
+        ui.label(tr("Dur:"));
+        let dur_resp = ui.add(egui::TextEdit::singleline(&mut state.dur_buf).font(egui::TextStyle::Monospace).desired_width(92.0));
         if dur_resp.lost_focus() {
             if state.by_frame && ctx.video.is_loaded() {
                 if let Ok(df) = state.dur_buf.trim().parse::<i32>() {
@@ -478,7 +481,7 @@ pub fn show_edit_box(
             }
         }
 
-        ui.label("M(L/R/V):");
+        ui.label(tr("M(L/R/V):"));
         for m in &mut margin {
             if ui
                 .add(egui::DragValue::new(m).range(-9999..=99999).speed(1.0))
@@ -491,7 +494,7 @@ pub fn show_edit_box(
         let by_frame_enabled = ctx.video.is_loaded();
         ui.add_enabled(
             by_frame_enabled,
-            egui::Checkbox::new(&mut state.by_frame, "Frames"),
+            egui::Checkbox::new(&mut state.by_frame, tr("Frames")),
         );
     });
 
@@ -519,19 +522,19 @@ pub fn show_edit_box(
             }
         }
         if ui
-            .button("Next ↵")
-            .on_hover_text("Commit and go to next line")
+            .button(tr("Next ↵"))
+            .on_hover_text(tr("Commit and go to next line"))
             .clicked()
         {
             triggered_cmd = Some("grid/line/next/create".to_string());
         }
 
         ui.separator();
-        ui.checkbox(&mut state.show_original, "Show Original");
+        ui.checkbox(&mut state.show_original, tr("Show Original"));
 
         if ui
-            .button("AI Analyze")
-            .on_hover_text("Run AI Grammar & Translation Analysis on active line")
+            .button(tr("AI Analyze"))
+            .on_hover_text(tr("Run AI Grammar & Translation Analysis on active line"))
             .clicked()
         {
             ctx.push_dialog(DialogRequest::AiAnalysis);
@@ -541,17 +544,17 @@ pub fn show_edit_box(
     // Optional Secondary Original Text Box + Revert/Clear/Insert Original bar
     if state.show_original {
         ui.horizontal(|ui| {
-            ui.label(RichText::new("Original:").small().strong());
-            if ui.small_button("Revert").clicked() {
+            ui.label(RichText::new(tr("Original:")).small().strong());
+            if ui.small_button(tr("Revert")).clicked() {
                 triggered_cmd = Some("edit/revert".to_string());
             }
-            if ui.small_button("Clear").clicked() {
+            if ui.small_button(tr("Clear")).clicked() {
                 triggered_cmd = Some("edit/clear".to_string());
             }
-            if ui.small_button("Clear Text").clicked() {
+            if ui.small_button(tr("Clear Text")).clicked() {
                 triggered_cmd = Some("edit/clear/text".to_string());
             }
-            if ui.small_button("Insert Original").clicked() {
+            if ui.small_button(tr("Insert Original")).clicked() {
                 triggered_cmd = Some("edit/insert_original".to_string());
             }
         });
@@ -567,7 +570,7 @@ pub fn show_edit_box(
     // Syntax-highlighted SubsTextEditCtrl
     let karaoke_templater = effect.to_ascii_lowercase().starts_with("template")
         || effect.to_ascii_lowercase().starts_with("code");
-    let font_size = if touch_friendly { 15.0 } else { 14.0 };
+    let font_size = if touch_friendly { 17.0 } else { 16.0 };
 
     let mut layouter = |ui: &Ui, string: &str, wrap_width: f32| {
         let job = build_syntax_layout_job(string, karaoke_templater, dark_mode, font_size, wrap_width);
@@ -599,9 +602,25 @@ pub fn show_edit_box(
     // Live ASS Tag Calltip & Overflow Warning bar
     let tokens = tokenize_dialogue_body(&text, karaoke_templater);
     let calltip = get_calltip(&tokens, &text, ctx.edit_cursor_pos);
-    let overflow = ctx
-        .overflow_checker
-        .check_character_limit(&line_snapshot, &text);
+    let resolution = ctx.video.async_provider()
+        .map(|video| (video.provider().width(), video.provider().height()))
+        .unwrap_or_default();
+    let now = std::time::Instant::now();
+    if text_changed || meta_changed || time_changed {
+        state.overflow_due = Some(now + std::time::Duration::from_millis(150));
+    }
+    let overflow = if let Some(due) = state.overflow_due.filter(|due| *due > now) {
+        ui.ctx().request_repaint_after(due - now);
+        ctx.overflow_checker.check_text(
+            ctx.subs.file(), &line_snapshot, &text, resolution.0, resolution.1, &ctx.subs_provider,
+        )
+    } else {
+        state.overflow_due = None;
+        let mut budget = usize::from(!ctx.video.is_playing());
+        ctx.overflow_checker.check_visible_line(
+            ctx.subs.file(), &line_snapshot, resolution, &ctx.subs_provider, &mut budget,
+        )
+    };
 
     if calltip.is_some() || overflow.overflows {
         ui.horizontal_wrapped(|ui| {
@@ -627,12 +646,12 @@ pub fn show_edit_box(
                 ct_job.append(&ct.text[..hs], 0.0, base_fmt.clone());
                 ct_job.append(&ct.text[hs..he], 0.0, hi_fmt);
                 ct_job.append(&ct.text[he..], 0.0, base_fmt);
-                ui.label(RichText::new("Tag:").small().strong());
+                ui.label(RichText::new(tr("Tag:")).small().strong());
                 ui.label(ct_job);
             }
             if overflow.overflows {
                 ui.label(
-                    RichText::new("⚠ Subtitle Overflow")
+                    RichText::new(tr("⚠ Subtitle Overflow"))
                         .color(Color32::from_rgb(255, 95, 95))
                         .strong()
                         .small(),

@@ -1,0 +1,1 @@
+Application artwork from [SGMY Aegisub 17f9fbf](https://github.com/samgum/Aegisub/tree/17f9fbf). Windows uses src/bitmaps/windows/icon.ico, the PNG is its original 256 px entry, and macOS uses packages/osx_bundle/Contents/Resources/Aegisub.icns.

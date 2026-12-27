@@ -1016,6 +1016,7 @@ impl AppContext {
 
         Arc::new(ContextAutomationHost {
             inner: DefaultAutomationHost::new(),
+            metrics: self.subs_provider.measurement_snapshot(),
             video_size,
             keyframes: if self.keyframes.is_empty() {
                 None
@@ -1036,6 +1037,7 @@ impl AppContext {
 
 struct ContextAutomationHost {
     inner: DefaultAutomationHost,
+    metrics: PureRustSubtitlesProvider,
     video_size: Option<VideoSize>,
     keyframes: Option<Vec<i32>>,
     framerate: Option<Framerate>,
@@ -1046,6 +1048,20 @@ struct ContextAutomationHost {
 }
 
 impl AutomationHost for ContextAutomationHost {
+    fn text_extents(
+        &self,
+        style: &aegisub_ass::AssStyle,
+        text: &str,
+    ) -> aegisub_automation::Result<aegisub_automation::TextExtents> {
+        let (width, height, descent, extlead) = self.metrics.measure_text_extents(style, text);
+        Ok(aegisub_automation::TextExtents {
+            width,
+            height,
+            descent,
+            extlead,
+        })
+    }
+
     fn display_dialog(&self, spec: &ConfigDialogSpec) -> DialogResponse {
         self.inner.display_dialog(spec)
     }
@@ -1084,5 +1100,30 @@ impl AutomationHost for ContextAutomationHost {
 
     fn decode_path(&self, encoded: &str) -> String {
         self.paths.decode(encoded).to_string_lossy().into_owned()
+    }
+}
+
+#[cfg(test)]
+mod automation_metrics_tests {
+    use super::*;
+
+    #[test]
+    fn lua_measures_the_same_mixed_script_glyphs_as_the_video_renderer() {
+        let context = AppContext::new_headless();
+        let host = context.make_automation_host();
+        let mut style = aegisub_ass::AssStyle::default();
+        style.spacing = 2.5;
+        style.scalex = 115.0;
+        for sample in ["Wi iW", "简繁國字", "かんじ ABC", ""] {
+            let ext = host.text_extents(&style, sample).unwrap();
+            assert_eq!(
+                (ext.width, ext.height, ext.descent, ext.extlead),
+                context.subs_provider.measure_text_extents(&style, sample)
+            );
+        }
+        assert!(
+            host.text_extents(&style, "Wi").unwrap().width
+                > host.text_extents(&style, "ii").unwrap().width
+        );
     }
 }

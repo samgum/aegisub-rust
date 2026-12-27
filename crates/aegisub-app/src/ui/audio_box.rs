@@ -2,6 +2,7 @@
 //! timing markers, horizontal/vertical zoom & volume sliders, playback speed selector,
 //! karaoke syllable split/join bar, and audio toolbar.
 
+use crate::ui::tr;
 use std::sync::Arc;
 
 use aegisub_audio::{
@@ -165,16 +166,16 @@ pub fn show_audio_box(
     if ctx.audio.provider().is_none() {
         ui.vertical_centered(|ui| {
             ui.add_space(18.0);
-            ui.label(RichText::new("No audio loaded").strong());
+            ui.label(RichText::new(tr("No audio loaded")).strong());
             ui.add_space(8.0);
             ui.horizontal(|ui| {
-                if ui.button("Open Audio...").clicked() {
+                if ui.button(tr("Open Audio...")).clicked() {
                     triggered_cmd = Some("audio/open".to_string());
                 }
-                if ui.button("Open 2h30m Blank").clicked() {
+                if ui.button(tr("Open 2h30m Blank")).clicked() {
                     triggered_cmd = Some("audio/open/blank".to_string());
                 }
-                if ui.button("Open 2h30m Noise").clicked() {
+                if ui.button(tr("Open 2h30m Noise")).clicked() {
                     triggered_cmd = Some("audio/open/noise".to_string());
                 }
             });
@@ -614,7 +615,7 @@ pub fn show_audio_box(
         // Right-side Zoom & Volume controls
         ui.vertical(|ui| {
             ui.set_width(110.0);
-            ui.label(RichText::new("H-Zoom").small());
+            ui.label(RichText::new(tr("H-Zoom")).small());
             if ui
                 .add(
                     egui::Slider::new(&mut state.horiz_zoom, MIN_ZOOM_LEVEL..=MAX_ZOOM_LEVEL)
@@ -624,7 +625,7 @@ pub fn show_audio_box(
             {
                 state.invalidate();
             }
-            ui.label(RichText::new("V-Zoom").small());
+            ui.label(RichText::new(tr("V-Zoom")).small());
             if ui
                 .add(
                     egui::Slider::new(&mut state.vert_zoom, 0.2..=6.0)
@@ -639,7 +640,7 @@ pub fn show_audio_box(
                 }
                 state.invalidate();
             }
-            ui.label(RichText::new(format!("Vol {:.0}%", state.volume_pct)).small());
+            ui.label(RichText::new(format!("{} {:.0}%", tr("Volume"), state.volume_pct)).small());
             if ui
                 .add(egui::Slider::new(&mut state.volume_pct, 0.0..=200.0).show_value(false))
                 .changed()
@@ -651,7 +652,7 @@ pub fn show_audio_box(
                 }
             }
             let mut vlink = ctx.audio_vertical_link;
-            if ui.checkbox(&mut vlink, "Link").changed() {
+            if ui.checkbox(&mut vlink, tr("Link")).changed() {
                 triggered_cmd = Some("audio/opt/vertical_link".to_string());
             }
         });
@@ -660,7 +661,7 @@ pub fn show_audio_box(
     // Horizontal timeline scrollbar
     ui.horizontal(|ui| {
         let max_scroll = total_px.max(1);
-        ui.label(RichText::new("Scroll:").small());
+        ui.label(RichText::new(tr("Scroll:")).small());
         let mut s_val = state.scroll_px;
         if ui
             .add(
@@ -689,7 +690,7 @@ pub fn show_audio_box(
     if ctx.karaoke_mode {
         ui.separator();
         ui.horizontal_wrapped(|ui| {
-            ui.label(RichText::new("Karaoke:").strong().small());
+            ui.label(RichText::new(tr("Karaoke:")).strong().small());
             let cur_tag = ctx.audio_karaoke_timing.tag_type().to_string();
             for tag in ["\\k", "\\kf", "\\ko"] {
                 if ui.selectable_label(cur_tag == tag, tag).clicked() {
@@ -720,7 +721,7 @@ pub fn show_audio_box(
                 }
             }
             ui.separator();
-            if ui.small_button("Split").clicked() {
+            if ui.small_button(tr("Split")).clicked() {
                 let split_byte = ctx
                     .audio_karaoke_timing
                     .karaoke()
@@ -740,13 +741,13 @@ pub fn show_audio_box(
                 }
             }
             if ui
-                .add_enabled(cur_syl > 0, egui::Button::new("Join Prev").small())
+                .add_enabled(cur_syl > 0, egui::Button::new(tr("Join Prev")).small())
                 .clicked()
             {
                 ctx.audio_karaoke_timing.join_syllable(cur_syl);
                 state.invalidate();
             }
-            if ui.small_button("Apply Karaoke").clicked() {
+            if ui.small_button(tr("Apply Karaoke")).clicked() {
                 ctx.commit_audio_timing();
                 state.invalidate();
             }

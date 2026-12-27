@@ -6,6 +6,7 @@
 //! header column-visibility toggle popup, multi-select (`Click`, `Ctrl+Click`, `Shift+Click`),
 //! and right-click `grid_context` menu driven by [`MenuConfig`].
 
+use crate::ui::tr;
 use std::collections::BTreeSet;
 
 use aegisub_ass::AssDialogue;
@@ -42,10 +43,10 @@ impl Default for GridColumnVisibility {
             cps: true,
             style: true,
             actor: true,
-            effect: false,
-            margin_l: false,
-            margin_r: false,
-            margin_v: false,
+            effect: true,
+            margin_l: true,
+            margin_r: true,
+            margin_v: true,
             text: true,
         }
     }
@@ -209,9 +210,15 @@ pub fn show_subtitle_grid(
         .to_string();
 
     let total_rows = ctx.subs.file().events.len();
-    let row_height = if touch_friendly { 34.0 } else { 22.0 };
+    let row_height = if touch_friendly { 62.0 } else { 23.0 };
     let header_height = if touch_friendly { 28.0 } else { 22.0 };
 
+    // The rasterizer works at storage resolution, before the DAR/zoom transforms.
+    let mut overflow_budget = usize::from(!ctx.video.is_playing() && !ui.ctx().wants_keyboard_input());
+    let initial_budget = overflow_budget;
+    let video_resolution = ctx.video.async_provider()
+        .map(|video| (video.provider().width(), video.provider().height()))
+        .unwrap_or_default();
     let video_time_ms = if ctx.video.is_loaded() {
         Some(ctx.video.time_at_frame(ctx.video.frame_n(), TimeMode::Exact))
     } else {
@@ -226,7 +233,7 @@ pub fn show_subtitle_grid(
     // Column widths
     let w_num = 40.0;
     let w_layer = 28.0;
-    let w_time = 82.0;
+    let w_time = 90.0;
     let w_cps = 42.0;
     let w_style = 86.0;
     let w_actor = 76.0;
@@ -234,6 +241,13 @@ pub fn show_subtitle_grid(
     let w_margin = 36.0;
 
     // Header bar with column toggle popup
+    if touch_friendly {
+        ui.horizontal(|ui| {
+            ui.strong(tr("Text"));
+            ui.label(format!("{} / {total_rows}", active_idx.map_or(0, |i| i + 1)));
+            ui.checkbox(&mut state.show_by_frame, tr("Frames"));
+        });
+    } else {
     let header_resp = ui.horizontal(|ui| {
         ui.set_min_height(header_height);
         ui.spacing_mut().item_spacing.x = 4.0;
@@ -245,7 +259,7 @@ pub fn show_subtitle_grid(
         let hdr = |ui: &mut Ui, label: &str, width: f32| {
             ui.add_sized(
                 Vec2::new(width, header_height),
-                egui::Label::new(RichText::new(label).strong().small().color(hdr_color))
+                egui::Label::new(RichText::new(tr(label)).strong().small().color(hdr_color))
                     .truncate(),
             );
         };
@@ -285,22 +299,22 @@ pub fn show_subtitle_grid(
         }
         if state.columns.text {
             ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
-                ui.label(RichText::new("Text").strong().small().color(hdr_color));
+                ui.label(RichText::new(tr("Text")).strong().small().color(hdr_color));
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                    ui.menu_button("Cols", |ui| {
-                        ui.checkbox(&mut state.columns.line_num, "# (Line)");
-                        ui.checkbox(&mut state.columns.layer, "L (Layer)");
-                        ui.checkbox(&mut state.columns.start, "Start");
-                        ui.checkbox(&mut state.columns.end, "End");
-                        ui.checkbox(&mut state.columns.cps, "CPS");
-                        ui.checkbox(&mut state.columns.style, "Style");
-                        ui.checkbox(&mut state.columns.actor, "Actor");
-                        ui.checkbox(&mut state.columns.effect, "Effect");
-                        ui.checkbox(&mut state.columns.margin_l, "Left Margin");
-                        ui.checkbox(&mut state.columns.margin_r, "Right Margin");
-                        ui.checkbox(&mut state.columns.margin_v, "Vert Margin");
+                    ui.menu_button(tr("Cols"), |ui| {
+                        ui.checkbox(&mut state.columns.line_num, tr("# (Line)"));
+                        ui.checkbox(&mut state.columns.layer, tr("L (Layer)"));
+                        ui.checkbox(&mut state.columns.start, tr("Start"));
+                        ui.checkbox(&mut state.columns.end, tr("End"));
+                        ui.checkbox(&mut state.columns.cps, tr("CPS"));
+                        ui.checkbox(&mut state.columns.style, tr("Style"));
+                        ui.checkbox(&mut state.columns.actor, tr("Actor"));
+                        ui.checkbox(&mut state.columns.effect, tr("Effect"));
+                        ui.checkbox(&mut state.columns.margin_l, tr("Left Margin"));
+                        ui.checkbox(&mut state.columns.margin_r, tr("Right Margin"));
+                        ui.checkbox(&mut state.columns.margin_v, tr("Vert Margin"));
                         ui.separator();
-                        ui.checkbox(&mut state.show_by_frame, "Show Times as Frames");
+                        ui.checkbox(&mut state.show_by_frame, tr("Show Times as Frames"));
                     });
                 });
             });
@@ -308,24 +322,25 @@ pub fn show_subtitle_grid(
     });
 
     header_resp.response.context_menu(|ui| {
-        ui.label(RichText::new("Visible Columns").strong());
+        ui.label(RichText::new(tr("Visible Columns")).strong());
         ui.checkbox(&mut state.columns.line_num, "#");
-        ui.checkbox(&mut state.columns.layer, "Layer");
-        ui.checkbox(&mut state.columns.start, "Start");
-        ui.checkbox(&mut state.columns.end, "End");
-        ui.checkbox(&mut state.columns.cps, "CPS");
-        ui.checkbox(&mut state.columns.style, "Style");
-        ui.checkbox(&mut state.columns.actor, "Actor");
-        ui.checkbox(&mut state.columns.effect, "Effect");
-        ui.checkbox(&mut state.columns.margin_l, "Left");
-        ui.checkbox(&mut state.columns.margin_r, "Right");
-        ui.checkbox(&mut state.columns.margin_v, "Vert");
+        ui.checkbox(&mut state.columns.layer, tr("Layer"));
+        ui.checkbox(&mut state.columns.start, tr("Start"));
+        ui.checkbox(&mut state.columns.end, tr("End"));
+        ui.checkbox(&mut state.columns.cps, tr("CPS"));
+        ui.checkbox(&mut state.columns.style, tr("Style"));
+        ui.checkbox(&mut state.columns.actor, tr("Actor"));
+        ui.checkbox(&mut state.columns.effect, tr("Effect"));
+        ui.checkbox(&mut state.columns.margin_l, tr("Left"));
+        ui.checkbox(&mut state.columns.margin_r, tr("Right"));
+        ui.checkbox(&mut state.columns.margin_v, tr("Vert"));
     });
 
+    }
     ui.separator();
 
     let mut clicked_row: Option<(usize, bool, bool)> = None;
-    let available_width = ui.available_width().max(480.0);
+    let available_width = (ui.available_width() - 12.0).max(100.0);
 
     egui::ScrollArea::vertical()
         .id_salt("subtitle_base_grid_scroll")
@@ -385,10 +400,9 @@ pub fn show_subtitle_grid(
                     });
                 let is_locked = ctx.collab_locked_lines.contains(&row_idx);
 
-                let overflow_res = ctx
-                    .overflow_checker
-                    .check_character_limit(line, &line.text);
-                let is_overflow = overflow_res.overflows;
+                let is_overflow = ctx.overflow_checker.check_visible_line(
+                    ctx.subs.file(), line, video_resolution, &ctx.subs_provider, &mut overflow_budget,
+                ).overflows;
 
                 let bg = row_background_color(
                     is_selected,
@@ -441,8 +455,8 @@ pub fn show_subtitle_grid(
                     Color32::from_rgb(20, 24, 30)
                 };
 
-                let font = FontId::monospace(if touch_friendly { 13.5 } else { 12.0 });
-                let prop_font = FontId::proportional(if touch_friendly { 14.0 } else { 12.5 });
+                let font = FontId::monospace(if touch_friendly { 14.5 } else { 13.5 });
+                let prop_font = FontId::proportional(if touch_friendly { 16.0 } else { 15.0 });
                 let mut x = rect.left() + 4.0;
                 let cy = rect.center().y;
 
@@ -469,6 +483,18 @@ pub fn show_subtitle_grid(
                     *x += w + 4.0;
                 };
 
+                if touch_friendly {
+                    let times = if state.show_by_frame && ctx.video.is_loaded() {
+                        format!("{} – {}", ctx.video.frame_at_time(line.start.ms(),TimeMode::Start),
+                            ctx.video.frame_at_time(line.end.ms(),TimeMode::End))
+                    } else {
+                        format!("{} – {}", line.start.ass_formatted(false), line.end.ass_formatted(false))
+                    };
+                    let p = painter.with_clip_rect(rect.shrink(3.0));
+                    let top = rect.left_top()+egui::vec2(7.0,7.0);
+                    p.text(top,egui::Align2::LEFT_TOP,format!("{}   {times}   {}",row_idx+1,line.style),font,text_color);
+                    p.text(top+egui::vec2(0.0,23.0),egui::Align2::LEFT_TOP,format_grid_text(&line.text,TagHideMode::Hide,&hide_char).replace("\\N", "  "),prop_font,text_color);
+                } else {
                 if state.columns.line_num {
                     let prefix = if is_locked { "🔒" } else { "" };
                     let num_str = format!("{prefix}{}", row_idx + 1);
@@ -566,6 +592,7 @@ pub fn show_subtitle_grid(
                     );
                 }
 
+                }
                 if response.clicked() {
                     let mods = ui.ctx().input(|i| i.modifiers);
                     clicked_row = Some((row_idx, mods.ctrl || mods.command, mods.shift));
@@ -586,6 +613,12 @@ pub fn show_subtitle_grid(
                 });
             }
         });
+
+    // Only one new exact rasterization per idle frame. The checker caches
+    // completed rows, so stop requesting repaints as soon as all are known.
+    if overflow_budget < initial_budget {
+        ui.ctx().request_repaint();
+    }
 
     // Apply selection changes cleanly after the borrow of `events` ends
     if let Some((row_idx, ctrl, shift)) = clicked_row {
@@ -650,7 +683,7 @@ pub fn render_context_menu_entries(
                     let raw_label = text
                         .clone()
                         .unwrap_or_else(|| cmd.menu_name(ctx));
-                    let label = strip_mnemonic(&raw_label);
+                    let label = strip_mnemonic(&tr(&raw_label));
                     let active = (cmd.flags().contains(CommandFlags::TOGGLE)
                         || cmd.flags().contains(CommandFlags::RADIO))
                         && cmd.is_active(ctx);
@@ -669,7 +702,7 @@ pub fn render_context_menu_entries(
                 }
             }
             MenuEntry::Submenu { submenu, text, .. } => {
-                let label = strip_mnemonic(text);
+                let label = strip_mnemonic(&tr(text));
                 ui.menu_button(label, |ui| {
                     ui.label(format!("Submenu: {submenu}"));
                 });

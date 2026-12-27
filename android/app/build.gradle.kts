@@ -21,6 +21,11 @@ android {
 
     buildTypes {
         release {
+            // Keep publicly test-signed builds separate from production installs.
+            if (providers.gradleProperty("testSignature").orNull == "true") {
+                applicationIdSuffix = ".test"
+                versionNameSuffix = "-test"
+            }
             isMinifyEnabled = false
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
@@ -48,5 +53,5 @@ android {
 
 dependencies {
     implementation("androidx.appcompat:appcompat:1.7.0")
-    implementation("androidx.games:games-activity:3.0.5")
+    implementation("androidx.games:games-activity:4.4.0")
 }

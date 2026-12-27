@@ -104,3 +104,31 @@ pub fn native_pick_folder(title: &str) -> Option<PathBuf> {
         None
     }
 }
+
+/// Supplemental strings for egui controls without an upstream gettext entry.
+pub(crate) fn tr(key: &str) -> String {
+    use std::{collections::HashMap, sync::OnceLock};
+    type Labels = HashMap<&'static str, [&'static str; 2]>;
+    static ZH: OnceLock<Labels> = OnceLock::new();
+    let language = aegisub_i18n::current_language();
+    if matches!(language.as_str(), "zh_CN" | "zh_TW") {
+        let labels = ZH.get_or_init(|| {
+            include_str!("../../../../assets/po/gui-zh.tsv")
+                .lines()
+                .filter_map(|line| {
+                    let mut fields = line.split('\t');
+                    Some((fields.next()?, [fields.next()?, fields.next()?]))
+                })
+                .collect()
+        });
+        if let Some(pair) = labels.get(key) {
+            return pair[usize::from(language == "zh_TW")].to_string();
+        }
+    }
+    let text = aegisub_i18n::tr(key);
+    if text == key && key.contains('&') {
+        aegisub_i18n::tr_ctx("Menu bar", key)
+    } else {
+        text
+    }
+}

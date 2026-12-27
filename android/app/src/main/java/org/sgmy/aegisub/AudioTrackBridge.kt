@@ -17,7 +17,7 @@ import kotlin.math.max
  * - Supports mono and stereo signed 16-bit interleaved PCM streaming (`ENCODING_PCM_16BIT`).
  * - Enables `AudioTrack.PERFORMANCE_MODE_LOW_LATENCY` on Android 8.0+ (API 26+).
  * - Tracks 64-bit wrap-safe playback head frame positions for tight A/V subtitle timing sync.
- * - Avoids holding locks across blocking [AudioTrack.write] calls so [stop] never deadlocks.
+ * - PCM writes from Rust use non-blocking mode and handle partial progress.
  */
 class AudioTrackBridge(context: Context) {
 
@@ -192,7 +192,7 @@ class AudioTrackBridge(context: Context) {
         val channels = currentChannels.coerceAtLeast(1)
 
         val written = try {
-            track.write(pcm, offsetShorts, countShorts, AudioTrack.WRITE_BLOCKING)
+            track.write(pcm, offsetShorts, countShorts, AudioTrack.WRITE_NON_BLOCKING)
         } catch (e: IllegalStateException) {
             Log.e(TAG, "AudioTrack.write(ShortArray) failed", e)
             return AudioTrack.ERROR_INVALID_OPERATION

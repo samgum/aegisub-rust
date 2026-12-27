@@ -5,6 +5,7 @@
 //! and `Advanced Video`, reading and writing [`AppContext::options`] and [`AppContext::hotkeys`]
 //! with `OK`, `Cancel`, `Apply`, and `Reset Defaults`.
 
+use crate::ui::tr;
 use aegisub_commands::{
     apply_hotkey_migrations, AppContext, CommandRegistry, DEFAULT_CONFIG_JSON, DEFAULT_HOTKEY_JSON,
 };
@@ -99,7 +100,7 @@ impl PreferencesState {
 
 fn opt_bool(opts: &mut Options, key: &str, default: bool, ui: &mut Ui, label: &str) {
     let mut val = opts.get_bool(key).unwrap_or(default);
-    if ui.checkbox(&mut val, label).changed() {
+    if ui.checkbox(&mut val, tr(label)).changed() {
         opts.insert(key, OptionValue::Bool(val));
     }
 }
@@ -114,7 +115,7 @@ fn opt_int(
 ) {
     let mut val = opts.get_int(key).unwrap_or(default);
     ui.horizontal(|ui| {
-        ui.label(label);
+        ui.label(tr(label));
         if ui.add(egui::DragValue::new(&mut val).range(range)).changed() {
             opts.insert(key, OptionValue::Int(val));
         }
@@ -124,7 +125,7 @@ fn opt_int(
 fn opt_string(opts: &mut Options, key: &str, default: &str, ui: &mut Ui, label: &str) {
     let mut val = opts.get_string(key).unwrap_or(default).to_string();
     ui.horizontal(|ui| {
-        ui.label(label);
+        ui.label(tr(label));
         if ui.text_edit_singleline(&mut val).changed() {
             opts.insert(key, OptionValue::String(val));
         }
@@ -138,7 +139,7 @@ fn opt_color(opts: &mut Options, key: &str, default: Color, ui: &mut Ui, label: 
         if ui.color_edit_button_srgb(&mut rgb).changed() {
             opts.insert(key, OptionValue::Color(Color::rgb(rgb[0], rgb[1], rgb[2])));
         }
-        ui.label(label);
+        ui.label(tr(label));
     });
 }
 
@@ -222,7 +223,7 @@ pub fn show_preferences_window(
     let mut do_cancel = false;
     let mut do_reset = false;
 
-    egui::Window::new("Preferences")
+    egui::Window::new(tr("Preferences"))
         .open(&mut open)
         .default_size([740.0, 520.0])
         .resizable(true)
@@ -235,7 +236,7 @@ pub fn show_preferences_window(
                         .id_salt("pref_tree_scroll")
                         .show(ui, |ui| {
                             for page in PrefPage::ALL {
-                                ui.selectable_value(&mut state.page, page, page.title());
+                                ui.selectable_value(&mut state.page, page, tr(page.title()));
                             }
                         });
                 });
@@ -244,7 +245,7 @@ pub fn show_preferences_window(
 
                 // Right page editor
                 ui.vertical(|ui| {
-                    ui.heading(state.page.title());
+                    ui.heading(tr(state.page.title()));
                     ui.separator();
                     ScrollArea::vertical()
                         .id_salt("pref_body_scroll")
@@ -257,17 +258,17 @@ pub fn show_preferences_window(
 
             ui.separator();
             ui.horizontal(|ui| {
-                if ui.button("Reset Defaults").clicked() {
+                if ui.button(tr("Reset Defaults")).clicked() {
                     do_reset = true;
                 }
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    if ui.button("Cancel").clicked() {
+                    if ui.button(tr("Cancel")).clicked() {
                         do_cancel = true;
                     }
-                    if ui.button("Apply").clicked() {
+                    if ui.button(tr("Apply")).clicked() {
                         do_apply = true;
                     }
-                    if ui.button("OK").clicked() {
+                    if ui.button(tr("OK")).clicked() {
                         do_ok = true;
                     }
                 });
@@ -553,9 +554,9 @@ fn show_pref_page(ui: &mut Ui, state: &mut PreferencesState, registry: &CommandR
         }
         PrefPage::Hotkeys => {
             ui.horizontal(|ui| {
-                ui.label("Filter:");
+                ui.label(tr("Filter:"));
                 ui.text_edit_singleline(&mut state.hotkey_filter);
-                if ui.small_button("Clear").clicked() {
+                if ui.small_button(tr("Clear")).clicked() {
                     state.hotkey_filter.clear();
                 }
             });
@@ -563,7 +564,7 @@ fn show_pref_page(ui: &mut Ui, state: &mut PreferencesState, registry: &CommandR
 
             // Add new hotkey row
             ui.horizontal_wrapped(|ui| {
-                ui.label("Context:");
+                ui.label(tr("Context:"));
                 egui::ComboBox::from_id_salt("pref_hk_ctx")
                     .selected_text(&state.new_hk_context)
                     .width(120.0)
@@ -579,13 +580,13 @@ fn show_pref_page(ui: &mut Ui, state: &mut PreferencesState, registry: &CommandR
                             ui.selectable_value(&mut state.new_hk_context, c.to_string(), c);
                         }
                     });
-                ui.label("Cmd:");
+                ui.label(tr("Cmd:"));
                 ui.add(
                     egui::TextEdit::singleline(&mut state.new_hk_command).desired_width(145.0),
                 );
-                ui.label("Key:");
+                ui.label(tr("Key:"));
                 ui.add(egui::TextEdit::singleline(&mut state.new_hk_key).desired_width(85.0));
-                if ui.button("+ Add").clicked()
+                if ui.button(tr("+ Add")).clicked()
                     && !state.new_hk_command.trim().is_empty()
                     && !state.new_hk_key.trim().is_empty()
                 {

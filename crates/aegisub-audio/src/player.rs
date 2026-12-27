@@ -14,6 +14,12 @@ use crate::tempo::TempoProcessor;
 
 /// Common audio player interface matching upstream `AudioPlayer`.
 pub trait AudioPlayer {
+    /// Obtain a shared pull handle when this backend needs the host to deliver its PCM.
+    /// Hardware-backed players already have an output callback.
+    fn pull_handle(&self) -> Option<PullAudioPlayer> {
+        None
+    }
+
     /// Open/initialize the audio output device (no-op if already open).
     fn open(&mut self) -> Result<()> {
         Ok(())
@@ -201,6 +207,10 @@ impl PullAudioPlayer {
 }
 
 impl AudioPlayer for PullAudioPlayer {
+    fn pull_handle(&self) -> Option<PullAudioPlayer> {
+        Some(self.clone())
+    }
+
     fn play(&mut self, start: i64, count: i64) {
         self.state.play(start, count);
     }

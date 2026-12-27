@@ -7,19 +7,18 @@
 use std::collections::HashMap;
 use std::sync::Arc;
 
-use ab_glyph::{Font, FontVec, GlyphId, OutlineCurve, PxScale, ScaleFont};
+mod face;
 use aegisub_ass::{
-    parse_alpha_hex, AssDialogue, AssDialogueBlock, AssEntryGroup, AssFile, AssOverrideTag,
-    AssStyle,
+    parse_alpha_hex, AssDialogue, AssDialogueBlock, AssFile, AssOverrideTag, AssStyle,
 };
 use aegisub_core::Color;
 use aegisub_video::VideoFrame;
-use fontdb::{Database, Family, Query, Stretch, Style as FontStyle, Weight};
-use parking_lot::Mutex;
+use face::{FontResolver, Glyph};
+use fontdb::Database;
 use serde::{Deserialize, Serialize};
 use tiny_skia::{
-    BlendMode, Color as SkiaColor, FillRule, LineCap, LineJoin, Mask, Paint, Path, PathBuilder,
-    Pixmap, PixmapPaint, Rect, Stroke, Transform,
+    BlendMode, Color as SkiaColor, FillRule, GradientStop, LineCap, LineJoin, LinearGradient, Mask,
+    Paint, Path, PathBuilder, Pixmap, PixmapPaint, Point, Rect, SpreadMode, Stroke, Transform,
 };
 
 // ============================================================================
@@ -148,22 +147,10 @@ impl Default for LoadedScript {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Hash)]
-struct ResolvedFontKey {
-    family_lower: String,
-    bold: bool,
-    italic: bool,
-}
-
-/// Pure-Rust ASS subtitle renderer backed by `fontdb`, `ab_glyph`, and `tiny-skia`.
-///
-/// Works identically across Windows, macOS, Linux, Android, and headless CI containers
-/// (falling back to crisp procedural glyph geometry and metrics when no OS fonts exist).
+/// Pure-Rust ASS subtitle renderer backed by fontdb, ab_glyph and tiny-skia.
+/// Includes Noto Sans CJK SC for missing fonts and missing characters.
 pub struct PureRustSubtitlesProvider {
-    system_db: Database,
-    embedded_db: Database,
-    extra_fonts: Vec<Vec<u8>>,
-    font_cache: Mutex<HashMap<ResolvedFontKey, Option<Arc<FontVec>>>>,
+    fonts: Arc<FontResolver>,
     script: LoadedScript,
 }
 
@@ -184,90 +171,32 @@ impl PureRustSubtitlesProvider {
             system_db.load_fonts_dir("/product/fonts");
         }
         Self {
-            system_db,
-            embedded_db: Database::new(),
-            extra_fonts: Vec::new(),
-            font_cache: Mutex::new(HashMap::new()),
+            fonts: Arc::new(FontResolver::new(system_db)),
             script: LoadedScript::default(),
         }
     }
 
-    /// Create a provider without scanning OS system fonts (deterministic headless / embedded-only mode).
+    /// Create an attachment + bundled font provider without scanning system font directories.
     pub fn without_system_fonts() -> Self {
         Self {
-            system_db: Database::new(),
-            embedded_db: Database::new(),
-            extra_fonts: Vec::new(),
-            font_cache: Mutex::new(HashMap::new()),
+            fonts: Arc::new(FontResolver::new(Database::new())),
+            script: LoadedScript::default(),
+        }
+    }
+
+    /// Share the current system, registered and attachment fonts with a text
+    /// measurement client, without copying any subtitle events. Later font
+    /// additions or script changes detach the resolver on write.
+    pub fn measurement_snapshot(&self) -> Self {
+        Self {
+            fonts: Arc::clone(&self.fonts),
             script: LoadedScript::default(),
         }
     }
 
     /// Load raw TTF/OTF/TTC font bytes directly into this provider.
     pub fn load_font_data(&mut self, data: Vec<u8>) {
-        self.embedded_db.load_font_data(data.clone());
-        self.extra_fonts.push(data);
-        self.font_cache.lock().clear();
-    }
-
-    /// Resolve a font family + weight/italic flags into an `ab_glyph::FontVec`, if available.
-    fn resolve_font(&self, family: &str, bold: bool, italic: bool) -> Option<Arc<FontVec>> {
-        let key = ResolvedFontKey {
-            family_lower: family.trim().to_ascii_lowercase(),
-            bold,
-            italic,
-        };
-        {
-            let cache = self.font_cache.lock();
-            if let Some(cached) = cache.get(&key) {
-                return cached.clone();
-            }
-        }
-
-        let weight = if bold { Weight::BOLD } else { Weight::NORMAL };
-        let style = if italic {
-            FontStyle::Italic
-        } else {
-            FontStyle::Normal
-        };
-
-        let load_from_db = |db: &Database, allow_fallback: bool| -> Option<Arc<FontVec>> {
-            let trimmed = family.trim();
-            let families_exact = [Family::Name(trimmed)];
-            let families_fallback = [Family::Name(trimmed), Family::SansSerif];
-            let query = Query {
-                families: if allow_fallback {
-                    &families_fallback
-                } else {
-                    &families_exact
-                },
-                weight,
-                stretch: Stretch::Normal,
-                style,
-            };
-
-            let id = db.query(&query).or_else(|| {
-                if allow_fallback {
-                    db.faces().next().map(|f| f.id)
-                } else {
-                    None
-                }
-            })?;
-
-            db.with_face_data(id, |bytes, index| {
-                FontVec::try_from_vec_and_index(bytes.to_vec(), index)
-                    .ok()
-                    .map(Arc::new)
-            })?
-        };
-
-        let resolved = load_from_db(&self.embedded_db, false)
-            .or_else(|| load_from_db(&self.system_db, false))
-            .or_else(|| load_from_db(&self.embedded_db, true))
-            .or_else(|| load_from_db(&self.system_db, true));
-
-        self.font_cache.lock().insert(key, resolved.clone());
-        resolved
+        Arc::make_mut(&mut self.fonts).add_font(data);
     }
 
     /// Render all active lines at `time_sec` into a premultiplied RGBA8 `Pixmap`.
@@ -284,9 +213,7 @@ impl PureRustSubtitlesProvider {
             .events
             .iter()
             .enumerate()
-            .filter(|(_, ev)| {
-                !ev.comment && time_ms >= ev.start.ms() && time_ms < ev.end.ms()
-            })
+            .filter(|(_, ev)| !ev.comment && time_ms >= ev.start.ms() && time_ms < ev.end.ms())
             .collect();
 
         if active.is_empty() {
@@ -296,10 +223,26 @@ impl PureRustSubtitlesProvider {
         active.sort_by_key(|&(idx, ev)| (ev.layer, idx));
 
         for (_, ev) in active {
-            self.render_dialogue_line(&mut canvas, ev, time_ms, width, height);
+            self.render_dialogue_line(&mut canvas, ev, time_ms, self.script.wrap_style);
         }
 
         Some(canvas)
+    }
+
+    /// Used by the editor and grid without replacing the live video script.
+    pub(crate) fn isolated_bounds(
+        &self,
+        line: &AssDialogue,
+        time_ms: i32,
+        resolution: (u32, u32),
+        disable_wrap: bool,
+    ) -> RenderedBounds {
+        let Some(mut canvas) = Pixmap::new(resolution.0, resolution.1) else {
+            return RenderedBounds::default();
+        };
+        let wrap = if disable_wrap { 2 } else { self.script.wrap_style };
+        self.render_dialogue_line(&mut canvas, line, time_ms, wrap);
+        compute_pixmap_bounds(&canvas)
     }
 
     fn render_dialogue_line(
@@ -307,9 +250,10 @@ impl PureRustSubtitlesProvider {
         canvas: &mut Pixmap,
         line: &AssDialogue,
         time_ms: i32,
-        width: u32,
-        height: u32,
+        default_wrap: i32,
     ) {
+        let width = canvas.width();
+        let height = canvas.height();
         let default_style = AssStyle::default();
         let base_style = self
             .script
@@ -364,7 +308,7 @@ impl PureRustSubtitlesProvider {
         } as f64
             * scale_y;
 
-        let wrap_style = evaluated.wrap_style.unwrap_or(self.script.wrap_style);
+        let wrap_style = evaluated.wrap_style.unwrap_or(default_wrap);
         let max_line_width = if evaluated.pos.is_some() || wrap_style == 2 {
             f64::INFINITY
         } else {
@@ -435,239 +379,248 @@ impl PureRustSubtitlesProvider {
         };
 
         {
-        let target: &mut Pixmap = line_pixmap_storage.as_mut().unwrap_or(canvas);
+            let target: &mut Pixmap = line_pixmap_storage.as_mut().unwrap_or(canvas);
 
-        let border_scale_x = if self.script.scaled_border_and_shadow {
-            scale_x
-        } else {
-            1.0
-        };
-        let border_scale_y = if self.script.scaled_border_and_shadow {
-            scale_y
-        } else {
-            1.0
-        };
+            let border_scale_x = if self.script.scaled_border_and_shadow {
+                scale_x
+            } else {
+                1.0
+            };
+            let border_scale_y = if self.script.scaled_border_and_shadow {
+                scale_y
+            } else {
+                1.0
+            };
 
-        // Render opaque box (BorderStyle 3 or 4) if applicable.
-        if (base_style.borderstyle == 3 || base_style.borderstyle == 4) && max_visual_w > 0.0 {
-            let first_state = evaluated.runs[0].state();
-            let pad_x = first_state.xbord * border_scale_x;
-            let pad_y = first_state.ybord * border_scale_y;
-            let box_left = match h_align {
-                0 => anchor_x,
-                1 => anchor_x - max_visual_w * 0.5,
-                _ => anchor_x - max_visual_w,
-            } - pad_x;
-            let box_top = block_top - pad_y;
-            let box_w = max_visual_w + pad_x * 2.0;
-            let box_h = total_height + pad_y * 2.0;
+            // Render opaque box (BorderStyle 3 or 4) if applicable.
+            if (base_style.borderstyle == 3 || base_style.borderstyle == 4) && max_visual_w > 0.0 {
+                let first_state = evaluated.runs[0].state();
+                let pad_x = first_state.xbord * border_scale_x;
+                let pad_y = first_state.ybord * border_scale_y;
+                let box_left = match h_align {
+                    0 => anchor_x,
+                    1 => anchor_x - max_visual_w * 0.5,
+                    _ => anchor_x - max_visual_w,
+                } - pad_x;
+                let box_top = block_top - pad_y;
+                let box_w = max_visual_w + pad_x * 2.0;
+                let box_h = total_height + pad_y * 2.0;
 
-            let transform = build_line_transform(first_state, org_x, org_y);
+                let transform = build_line_transform(first_state, org_x, org_y);
 
-            if base_style.borderstyle == 3
-                && (first_state.xshad.abs() > 0.01 || first_state.yshad.abs() > 0.01)
-            {
-                let sx = first_state.xshad * border_scale_x;
-                let sy = first_state.yshad * border_scale_y;
+                if base_style.borderstyle == 3
+                    && (first_state.xshad.abs() > 0.01 || first_state.yshad.abs() > 0.01)
+                {
+                    let sx = first_state.xshad * border_scale_x;
+                    let sy = first_state.yshad * border_scale_y;
+                    if let Some(rect) = Rect::from_xywh(
+                        (box_left + sx) as f32,
+                        (box_top + sy) as f32,
+                        box_w.max(0.1) as f32,
+                        box_h.max(0.1) as f32,
+                    ) {
+                        let mut paint = Paint::default();
+                        paint.set_color(ass_color_to_skia(first_state.shadow, fade_mul));
+                        paint.anti_alias = true;
+                        target.fill_rect(rect, &paint, transform, None);
+                    }
+                }
+
                 if let Some(rect) = Rect::from_xywh(
-                    (box_left + sx) as f32,
-                    (box_top + sy) as f32,
+                    box_left as f32,
+                    box_top as f32,
                     box_w.max(0.1) as f32,
                     box_h.max(0.1) as f32,
                 ) {
+                    let box_color = if base_style.borderstyle == 3 {
+                        first_state.outline
+                    } else {
+                        first_state.shadow
+                    };
                     let mut paint = Paint::default();
-                    paint.set_color(ass_color_to_skia(first_state.shadow, fade_mul));
+                    paint.set_color(ass_color_to_skia(box_color, fade_mul));
                     paint.anti_alias = true;
                     target.fill_rect(rect, &paint, transform, None);
                 }
             }
 
-            if let Some(rect) = Rect::from_xywh(
-                box_left as f32,
-                box_top as f32,
-                box_w.max(0.1) as f32,
-                box_h.max(0.1) as f32,
-            ) {
-                let box_color = if base_style.borderstyle == 3 {
-                    first_state.outline
-                } else {
-                    first_state.shadow
+            // Draw visual lines in 3 passes (shadow -> outline -> fill + decorations) so shadows/outlines
+            // never overlap adjacent glyph fills on the same line.
+            let mut placed_items: Vec<PlacedItem> = Vec::new();
+            let mut cursor_y = block_top;
+
+            for vl in &visual_lines {
+                let line_left = match h_align {
+                    0 => anchor_x,
+                    1 => anchor_x - vl.width * 0.5,
+                    _ => anchor_x - vl.width,
                 };
-                let mut paint = Paint::default();
-                paint.set_color(ass_color_to_skia(box_color, fade_mul));
-                paint.anti_alias = true;
-                target.fill_rect(rect, &paint, transform, None);
-            }
-        }
+                let baseline_y = cursor_y + vl.ascent;
+                let mut cursor_x = line_left;
 
-        // Draw visual lines in 3 passes (shadow -> outline -> fill + decorations) so shadows/outlines
-        // never overlap adjacent glyph fills on the same line.
-        let mut placed_items: Vec<PlacedItem> = Vec::new();
-        let mut cursor_y = block_top;
-
-        for vl in &visual_lines {
-            let line_left = match h_align {
-                0 => anchor_x,
-                1 => anchor_x - vl.width * 0.5,
-                _ => anchor_x - vl.width,
-            };
-            let baseline_y = cursor_y + vl.ascent;
-            let mut cursor_x = line_left;
-
-            for item in &vl.items {
-                match item {
-                    LayoutItem::Glyph {
-                        ch,
-                        advance,
-                        ascent,
-                        descent,
-                        state,
-                        karaoke_fill_frac,
-                    } => {
-                        let px_y = (state.fontsize * scale_y * state.scaley / 100.0).max(1.0);
-                        let px_x = (state.fontsize * scale_x * state.scalex / 100.0).max(1.0);
-                        let path = self.build_glyph_path(
-                            *ch,
-                            state,
-                            cursor_x as f32,
-                            baseline_y as f32,
-                            px_x as f32,
-                            px_y as f32,
-                            *advance as f32,
-                            *ascent as f32,
-                            *descent as f32,
-                        );
-                        let transform = build_line_transform(state, org_x, org_y);
-                        placed_items.push(PlacedItem {
+                for item in &vl.items {
+                    match item {
+                        LayoutItem::Glyph { glyph, state, .. } => {
+                            placed_items.push(PlacedItem {
+                                path: glyph.path(state, cursor_x, baseline_y),
+                                x: cursor_x,
+                                baseline_y,
+                                width: glyph.advance,
+                                ascent: glyph.ascent,
+                                descent: glyph.descent,
+                                state: state.clone(),
+                                transform: build_line_transform(state, org_x, org_y),
+                                karaoke_fill_frac: state.karaoke_fill_frac,
+                                bold_stroke: glyph.bold_stroke(state),
+                                is_drawing: false,
+                            });
+                            cursor_x += glyph.advance;
+                        }
+                        LayoutItem::Drawing {
                             path,
-                            x: cursor_x,
-                            baseline_y,
-                            width: *advance,
-                            ascent: *ascent,
-                            descent: *descent,
-                            state: state.clone(),
-                            transform,
-                            karaoke_fill_frac: *karaoke_fill_frac,
-                            is_drawing: false,
-                        });
-                        cursor_x += *advance;
+                            width: dw,
+                            height: dh,
+                            state,
+                        } => {
+                            let pbo_y = state.pbo * scale_y;
+                            let local_x = cursor_x as f32;
+                            let local_y = (cursor_y + pbo_y) as f32;
+                            let shifted = path.as_ref().and_then(|p| {
+                                p.clone()
+                                    .transform(Transform::from_translate(local_x, local_y))
+                            });
+                            let transform = build_line_transform(state, org_x, org_y);
+                            placed_items.push(PlacedItem {
+                                path: shifted,
+                                x: cursor_x,
+                                baseline_y: cursor_y + *dh,
+                                width: *dw,
+                                ascent: *dh,
+                                descent: 0.0,
+                                state: state.clone(),
+                                transform,
+                                karaoke_fill_frac: state.karaoke_fill_frac,
+                                bold_stroke: 0.0,
+                                is_drawing: true,
+                            });
+                            cursor_x += *dw;
+                        }
                     }
-                    LayoutItem::Drawing {
-                        path,
-                        width: dw,
-                        height: dh,
-                        state,
-                    } => {
-                        let pbo_y = state.pbo * scale_y;
-                        let local_x = cursor_x as f32;
-                        let local_y = (cursor_y + pbo_y) as f32;
-                        let shifted = path
-                            .as_ref()
-                            .and_then(|p| p.clone().transform(Transform::from_translate(local_x, local_y)));
-                        let transform = build_line_transform(state, org_x, org_y);
-                        placed_items.push(PlacedItem {
-                            path: shifted,
-                            x: cursor_x,
-                            baseline_y: cursor_y + *dh,
-                            width: *dw,
-                            ascent: *dh,
-                            descent: 0.0,
-                            state: state.clone(),
-                            transform,
-                            karaoke_fill_frac: 1.0,
-                            is_drawing: true,
-                        });
-                        cursor_x += *dw;
+                }
+                cursor_y += vl.height;
+            }
+
+            // Pass 1: Drop shadows
+            if base_style.borderstyle != 3 {
+                for item in &placed_items {
+                    let Some(ref path) = item.path else { continue };
+                    let sx = item.state.xshad * border_scale_x;
+                    let sy = item.state.yshad * border_scale_y;
+                    if sx.abs() <= 0.01 && sy.abs() <= 0.01 {
+                        continue;
                     }
+                    let shadow_color = ass_color_to_skia(item.state.shadow, fade_mul);
+                    if shadow_color.alpha() <= 0.0 {
+                        continue;
+                    }
+                    let mut paint = Paint::default();
+                    paint.set_color(shadow_color);
+                    paint.anti_alias = true;
+                    let shad_tf = item
+                        .transform
+                        .pre_concat(Transform::from_translate(sx as f32, sy as f32));
+
+                    let bord =
+                        (item.state.xbord * border_scale_x).max(item.state.ybord * border_scale_y);
+                    if base_style.borderstyle == 1 && bord > 0.05 {
+                        let mut stroke = Stroke::default();
+                        stroke.width = (bord * 2.0) as f32 + item.bold_stroke;
+                        stroke.line_cap = LineCap::Round;
+                        stroke.line_join = LineJoin::Round;
+                        target.stroke_path(path, &paint, &stroke, shad_tf, None);
+                    }
+                    target.fill_path(path, &paint, FillRule::Winding, shad_tf, None);
                 }
             }
-            cursor_y += vl.height;
-        }
 
-        // Pass 1: Drop shadows
-        if base_style.borderstyle != 3 {
-            for item in &placed_items {
-                let Some(ref path) = item.path else { continue };
-                let sx = item.state.xshad * border_scale_x;
-                let sy = item.state.yshad * border_scale_y;
-                if sx.abs() <= 0.01 && sy.abs() <= 0.01 {
-                    continue;
-                }
-                let shadow_color = ass_color_to_skia(item.state.shadow, fade_mul);
-                if shadow_color.alpha() <= 0.0 {
-                    continue;
-                }
-                let mut paint = Paint::default();
-                paint.set_color(shadow_color);
-                paint.anti_alias = true;
-                let shad_tf = item
-                    .transform
-                    .pre_concat(Transform::from_translate(sx as f32, sy as f32));
-
-                let bord = (item.state.xbord * border_scale_x).max(item.state.ybord * border_scale_y);
-                if base_style.borderstyle == 1 && bord > 0.05 {
+            // Pass 2: Outlines (BorderStyle == 1)
+            if base_style.borderstyle == 1 {
+                for item in &placed_items {
+                    let Some(ref path) = item.path else { continue };
+                    if item.state.karaoke_hide_outline {
+                        continue;
+                    }
+                    let bord =
+                        (item.state.xbord * border_scale_x).max(item.state.ybord * border_scale_y);
+                    if bord <= 0.05 {
+                        continue;
+                    }
+                    let outline_color = ass_color_to_skia(item.state.outline, fade_mul);
+                    if outline_color.alpha() <= 0.0 {
+                        continue;
+                    }
+                    let mut paint = Paint::default();
+                    paint.set_color(outline_color);
+                    paint.anti_alias = true;
                     let mut stroke = Stroke::default();
-                    stroke.width = (bord * 2.0) as f32;
+                    stroke.width = (bord * 2.0) as f32 + item.bold_stroke;
                     stroke.line_cap = LineCap::Round;
                     stroke.line_join = LineJoin::Round;
-                    target.stroke_path(path, &paint, &stroke, shad_tf, None);
+                    target.stroke_path(path, &paint, &stroke, item.transform, None);
                 }
-                target.fill_path(path, &paint, FillRule::Winding, shad_tf, None);
             }
-        }
 
-        // Pass 2: Outlines (BorderStyle == 1)
-        if base_style.borderstyle == 1 {
+            // Pass 3: \kf and \K sweep across the whole active syllable, even
+            // when changes to font or colour split it into several text runs.
+            let mut total = 0.0;
+            let mut fraction = 0.0;
             for item in &placed_items {
-                let Some(ref path) = item.path else { continue };
-                if item.state.karaoke_hide_outline {
-                    continue;
+                if item.sweeping() {
+                    total += item.width;
+                    fraction = item.karaoke_fill_frac;
                 }
-                let bord = (item.state.xbord * border_scale_x).max(item.state.ybord * border_scale_y);
-                if bord <= 0.05 {
-                    continue;
-                }
-                let outline_color = ass_color_to_skia(item.state.outline, fade_mul);
-                if outline_color.alpha() <= 0.0 {
-                    continue;
-                }
-                let mut paint = Paint::default();
-                paint.set_color(outline_color);
-                paint.anti_alias = true;
-                let mut stroke = Stroke::default();
-                stroke.width = (bord * 2.0) as f32;
-                stroke.line_cap = LineCap::Round;
-                stroke.line_join = LineJoin::Round;
-                target.stroke_path(path, &paint, &stroke, item.transform, None);
             }
-        }
-
-        // Pass 3: Primary/secondary fill + underline/strikeout
-        for item in &placed_items {
-            let fill_color = if item.karaoke_fill_frac >= 0.999 {
-                ass_color_to_skia(item.state.primary, fade_mul)
-            } else if item.karaoke_fill_frac <= 0.001 {
-                ass_color_to_skia(item.state.secondary, fade_mul)
-            } else {
-                // Progressive karaoke (\kf): blend smoothly across the glyph split
-                let p = ass_color_to_skia(item.state.primary, fade_mul);
-                let s = ass_color_to_skia(item.state.secondary, fade_mul);
-                let f = item.karaoke_fill_frac as f32;
-                SkiaColor::from_rgba(
-                    p.red() * f + s.red() * (1.0 - f),
-                    p.green() * f + s.green() * (1.0 - f),
-                    p.blue() * f + s.blue() * (1.0 - f),
-                    p.alpha() * f + s.alpha() * (1.0 - f),
-                )
-                .unwrap_or(p)
-            };
-
-            if fill_color.alpha() > 0.0 {
+            let mut remaining = total * fraction;
+            for item in &placed_items {
+                let mut amount = item.karaoke_fill_frac;
+                if item.sweeping() && item.width > 0.0 {
+                    amount = (remaining / item.width).clamp(0.0, 1.0);
+                    remaining -= item.width;
+                }
+                let primary = ass_color_to_skia(item.state.primary, fade_mul);
+                let secondary = ass_color_to_skia(item.state.secondary, fade_mul);
                 let mut paint = Paint::default();
-                paint.set_color(fill_color);
                 paint.anti_alias = true;
-
+                if amount >= 1.0 {
+                    paint.set_color(primary);
+                } else if amount <= 0.0 {
+                    paint.set_color(secondary);
+                } else {
+                    // A one-pixel transition gives a moving edge within the glyph.
+                    let edge = (item.x + item.width * amount) as f32;
+                    let Some(shader) = LinearGradient::new(
+                        Point::from_xy(edge - 0.5, 0.0),
+                        Point::from_xy(edge + 0.5, 0.0),
+                        vec![
+                            GradientStop::new(0.0, primary),
+                            GradientStop::new(1.0, secondary),
+                        ],
+                        SpreadMode::Pad,
+                        Transform::identity(),
+                    ) else {
+                        continue;
+                    };
+                    paint.shader = shader;
+                }
                 if let Some(ref path) = item.path {
+                    if item.bold_stroke > 0.0 {
+                        let stroke = Stroke {
+                            width: item.bold_stroke,
+                            line_join: LineJoin::Round,
+                            ..Default::default()
+                        };
+                        target.stroke_path(path, &paint, &stroke, item.transform, None);
+                    }
                     target.fill_path(path, &paint, FillRule::Winding, item.transform, None);
                 }
 
@@ -691,7 +644,6 @@ impl PureRustSubtitlesProvider {
                     }
                 }
             }
-        }
         }
 
         // Apply optional blur and composite line layer onto main canvas with clip mask.
@@ -796,7 +748,11 @@ impl PureRustSubtitlesProvider {
             return;
         }
         let lerp = |a: f64, b: f64| a + (b - a) * interp;
-        let lerp_u8 = |a: u8, b: u8| (a as f64 + (b as f64 - a as f64) * interp).round().clamp(0.0, 255.0) as u8;
+        let lerp_u8 = |a: u8, b: u8| {
+            (a as f64 + (b as f64 - a as f64) * interp)
+                .round()
+                .clamp(0.0, 255.0) as u8
+        };
         let lerp_rgb = |cur: Color, target: Color| Color {
             r: lerp_u8(cur.r, target.r),
             g: lerp_u8(cur.g, target.g),
@@ -1089,10 +1045,7 @@ impl PureRustSubtitlesProvider {
             }
             "\\clip" | "\\iclip" => {
                 let inverted = tag.name == "\\iclip";
-                if tag.params.len() == 4
-                    && !tag.params[0].omitted
-                    && !tag.params[3].omitted
-                {
+                if tag.params.len() == 4 && !tag.params[0].omitted && !tag.params[3].omitted {
                     let x1 = tag.params[0].get_float(0.0);
                     let y1 = tag.params[1].get_float(0.0);
                     let x2 = tag.params[2].get_float(0.0);
@@ -1194,154 +1147,6 @@ impl PureRustSubtitlesProvider {
         }
     }
 
-    /// Measure a single character's horizontal advance and vertical metrics in target pixels.
-    fn measure_glyph_metrics(
-        &self,
-        ch: char,
-        state: &RunState,
-        scale_x: f64,
-        scale_y: f64,
-    ) -> (f64, f64, f64, f64) {
-        let px_y = (state.fontsize * scale_y * state.scaley / 100.0).max(1.0);
-        let px_x = (state.fontsize * scale_x * state.scalex / 100.0).max(1.0);
-        let spacing = state.spacing * scale_x * state.scalex / 100.0;
-
-        if let Some(font) = self.resolve_font(&state.font, state.bold, state.italic) {
-            let scaled = font.as_scaled(PxScale {
-                x: px_x as f32,
-                y: px_y as f32,
-            });
-            let gid = font.glyph_id(ch);
-            let adv = if gid != GlyphId(0) || ch.is_whitespace() {
-                scaled.h_advance(gid) as f64
-            } else {
-                fallback_char_width_ratio(ch) * px_x
-            };
-            let ascent = scaled.ascent().max(px_y as f32 * 0.7) as f64;
-            let descent = (-scaled.descent()).max(px_y as f32 * 0.15) as f64;
-            let line_gap = scaled.line_gap().max(0.0) as f64;
-            return (adv + spacing, ascent, descent, line_gap);
-        }
-
-        // Built-in deterministic fallback metrics (headless Linux CI / no OS fonts).
-        let adv = fallback_char_width_ratio(ch) * px_x + spacing;
-        let ascent = px_y * 0.80;
-        let descent = px_y * 0.20;
-        let line_gap = px_y * 0.12;
-        (adv, ascent, descent, line_gap)
-    }
-
-    #[allow(clippy::too_many_arguments)]
-    fn build_glyph_path(
-        &self,
-        ch: char,
-        state: &RunState,
-        pen_x: f32,
-        baseline_y: f32,
-        px_x: f32,
-        px_y: f32,
-        advance: f32,
-        ascent: f32,
-        descent: f32,
-    ) -> Option<Path> {
-        if ch.is_whitespace() || ch == '\u{00A0}' {
-            return None;
-        }
-
-        if let Some(font) = self.resolve_font(&state.font, state.bold, state.italic) {
-            let gid = font.glyph_id(ch);
-            if gid != GlyphId(0) {
-                if let Some(outline) = font.outline(gid) {
-                    let h_unscaled = (font.ascent_unscaled() - font.descent_unscaled()).max(1.0);
-                    let fx = px_x / h_unscaled;
-                    let fy = px_y / h_unscaled;
-                    let map_pt = |p: ab_glyph::Point| (pen_x + p.x * fx, baseline_y - p.y * fy);
-
-                    let mut pb = PathBuilder::new();
-                    let mut last_end: Option<(f32, f32)> = None;
-                    for curve in &outline.curves {
-                        match *curve {
-                            OutlineCurve::Line(p0, p1) => {
-                                let (x0, y0) = map_pt(p0);
-                                let (x1, y1) = map_pt(p1);
-                                if last_end.map_or(true, |(lx, ly)| {
-                                    (lx - x0).abs() > 1e-2 || (ly - y0).abs() > 1e-2
-                                }) {
-                                    if last_end.is_some() {
-                                        pb.close();
-                                    }
-                                    pb.move_to(x0, y0);
-                                }
-                                pb.line_to(x1, y1);
-                                last_end = Some((x1, y1));
-                            }
-                            OutlineCurve::Quad(p0, p1, p2) => {
-                                let (x0, y0) = map_pt(p0);
-                                let (x1, y1) = map_pt(p1);
-                                let (x2, y2) = map_pt(p2);
-                                if last_end.map_or(true, |(lx, ly)| {
-                                    (lx - x0).abs() > 1e-2 || (ly - y0).abs() > 1e-2
-                                }) {
-                                    if last_end.is_some() {
-                                        pb.close();
-                                    }
-                                    pb.move_to(x0, y0);
-                                }
-                                pb.quad_to(x1, y1, x2, y2);
-                                last_end = Some((x2, y2));
-                            }
-                            OutlineCurve::Cubic(p0, p1, p2, p3) => {
-                                let (x0, y0) = map_pt(p0);
-                                let (x1, y1) = map_pt(p1);
-                                let (x2, y2) = map_pt(p2);
-                                let (x3, y3) = map_pt(p3);
-                                if last_end.map_or(true, |(lx, ly)| {
-                                    (lx - x0).abs() > 1e-2 || (ly - y0).abs() > 1e-2
-                                }) {
-                                    if last_end.is_some() {
-                                        pb.close();
-                                    }
-                                    pb.move_to(x0, y0);
-                                }
-                                pb.cubic_to(x1, y1, x2, y2, x3, y3);
-                                last_end = Some((x3, y3));
-                            }
-                        }
-                    }
-                    if last_end.is_some() {
-                        pb.close();
-                    }
-                    if let Some(p) = pb.finish() {
-                        return Some(p);
-                    }
-                }
-            }
-        }
-
-        // Crisp procedural fallback glyph box (inset slightly inside advance x ascent box)
-        // so headless environments without system fonts still rasterize accurate geometry.
-        let glyph_w = (advance * 0.78).max(1.0);
-        let pad_x = (advance - glyph_w) * 0.5;
-        let glyph_h = if ch.is_ascii_lowercase() && !matches!(ch, 'b' | 'd' | 'f' | 'h' | 'k' | 'l' | 't')
-        {
-            (ascent * 0.68).max(1.0)
-        } else {
-            (ascent * 0.88).max(1.0)
-        };
-        let extra_desc = if matches!(ch, 'g' | 'j' | 'p' | 'q' | 'y') {
-            descent * 0.7
-        } else {
-            0.0
-        };
-        let rect = Rect::from_xywh(
-            pen_x + pad_x,
-            baseline_y - glyph_h,
-            glyph_w,
-            glyph_h + extra_desc,
-        )?;
-        Some(PathBuilder::from_rect(rect))
-    }
-
     fn layout_visual_lines(
         &self,
         runs: &[EvaluatedRun],
@@ -1356,63 +1161,31 @@ impl PureRustSubtitlesProvider {
         for run in runs {
             match run {
                 EvaluatedRun::Text { text, state } => {
-                    let bytes = text.as_bytes();
-                    let mut i = 0usize;
-                    while i < bytes.len() {
-                        if bytes[i] == b'\\' && i + 1 < bytes.len() {
-                            match bytes[i + 1] {
-                                b'N' => {
+                    let face = self.fonts.resolve(state);
+                    let mut chars = text.chars().peekable();
+                    while let Some(mut ch) = chars.next() {
+                        if ch == '\\' {
+                            match chars.peek().copied() {
+                                Some(next @ ('N' | 'n')) if next == 'N' || wrap_style == 2 => {
+                                    chars.next();
                                     hard_lines.push(Vec::new());
-                                    i += 2;
                                     continue;
                                 }
-                                b'n' => {
-                                    if wrap_style == 2 {
-                                        hard_lines.push(Vec::new());
-                                    } else {
-                                        let (adv, asc, desc, _) =
-                                            self.measure_glyph_metrics(' ', state, scale_x, scale_y);
-                                        hard_lines.last_mut().unwrap().push(LayoutItem::Glyph {
-                                            ch: ' ',
-                                            advance: adv,
-                                            ascent: asc,
-                                            descent: desc,
-                                            state: state.clone(),
-                                            karaoke_fill_frac: state.karaoke_fill_frac,
-                                        });
-                                    }
-                                    i += 2;
-                                    continue;
+                                Some('n') => {
+                                    chars.next();
+                                    ch = ' ';
                                 }
-                                b'h' => {
-                                    let (adv, asc, desc, _) = self.measure_glyph_metrics(
-                                        '\u{00A0}', state, scale_x, scale_y,
-                                    );
-                                    hard_lines.last_mut().unwrap().push(LayoutItem::Glyph {
-                                        ch: '\u{00A0}',
-                                        advance: adv,
-                                        ascent: asc,
-                                        descent: desc,
-                                        state: state.clone(),
-                                        karaoke_fill_frac: state.karaoke_fill_frac,
-                                    });
-                                    i += 2;
-                                    continue;
+                                Some('h') => {
+                                    chars.next();
+                                    ch = '\u{a0}';
                                 }
                                 _ => {}
                             }
                         }
-                        let ch = text[i..].chars().next().unwrap();
-                        i += ch.len_utf8();
-                        let (adv, asc, desc, _) =
-                            self.measure_glyph_metrics(ch, state, scale_x, scale_y);
                         hard_lines.last_mut().unwrap().push(LayoutItem::Glyph {
                             ch,
-                            advance: adv,
-                            ascent: asc,
-                            descent: desc,
+                            glyph: face.glyph(ch, state, scale_x, scale_y),
                             state: state.clone(),
-                            karaoke_fill_frac: state.karaoke_fill_frac,
                         });
                     }
                 }
@@ -1522,7 +1295,8 @@ impl SubtitlesProvider for PureRustSubtitlesProvider {
         let (play_res_x, play_res_y) = file.get_resolution();
         let wrap_style = file.get_script_info_as_int("WrapStyle").clamp(0, 3);
         let scaled_str = file.get_script_info("ScaledBorderAndShadow").trim();
-        let scaled_border_and_shadow = !(scaled_str.eq_ignore_ascii_case("no") || scaled_str == "0");
+        let scaled_border_and_shadow =
+            !(scaled_str.eq_ignore_ascii_case("no") || scaled_str == "0");
 
         let mut styles = HashMap::with_capacity(file.styles.len());
         for s in &file.styles {
@@ -1544,21 +1318,7 @@ impl SubtitlesProvider for PureRustSubtitlesProvider {
                 .collect(),
         };
 
-        // Rebuild embedded font database from [Fonts] attachments + manually loaded extra_fonts.
-        let mut embedded_db = Database::new();
-        for extra in &self.extra_fonts {
-            embedded_db.load_font_data(extra.clone());
-        }
-        for att in &file.attachments {
-            if att.group() == AssEntryGroup::Font {
-                let bytes = att.decode_bytes();
-                if !bytes.is_empty() {
-                    embedded_db.load_font_data(bytes);
-                }
-            }
-        }
-        self.embedded_db = embedded_db;
-        self.font_cache.lock().clear();
+        FontResolver::sync(&mut self.fonts, &file.attachments);
 
         self.script = LoadedScript {
             play_res_x,
@@ -1632,68 +1392,23 @@ impl SubtitlesProvider for PureRustSubtitlesProvider {
     }
 
     fn measure_text_extents(&self, style: &AssStyle, text: &str) -> (f64, f64, f64, f64) {
-        let fontsize = style.fontsize.max(1.0);
-        let scale_x = style.scalex / 100.0;
-        let scale_y = style.scaley / 100.0;
-
-        if let Some(font) = self.resolve_font(&style.font, style.bold, style.italic) {
-            let scaled = font.as_scaled(PxScale::from(fontsize as f32));
-            let ascent = scaled.ascent().max(fontsize as f32 * 0.7) as f64;
-            let descent = (-scaled.descent()).max(fontsize as f32 * 0.15) as f64;
-            let extlead = scaled.line_gap().max(0.0) as f64;
-            let height = ascent + descent;
-
-            let mut width = 0.0_f64;
-            let mut prev_gid: Option<GlyphId> = None;
-            let mut char_count = 0usize;
-
-            for ch in text.chars() {
-                let gid = font.glyph_id(ch);
-                if style.spacing == 0.0 {
-                    if let Some(prev) = prev_gid {
-                        width += scaled.kern(prev, gid) as f64;
-                    }
-                }
-                let adv = if gid != GlyphId(0) || ch.is_whitespace() {
-                    scaled.h_advance(gid) as f64
-                } else {
-                    fallback_char_width_ratio(ch) * fontsize
-                };
-                width += adv;
-                if char_count > 0 && style.spacing != 0.0 {
-                    width += style.spacing;
-                }
-                prev_gid = Some(gid);
-                char_count += 1;
-            }
-
-            return (
-                width * scale_x,
-                height * scale_y,
-                descent * scale_y,
-                extlead * scale_y,
-            );
-        }
-
-        // Deterministic fallback metrics when no OS/embedded fonts exist.
-        let mut width = 0.0_f64;
-        let mut char_count = 0usize;
+        let state = RunState::from_style(style);
+        let face = self.fonts.resolve(&state);
+        let mut width = 0.0;
+        let mut ascent = 0.0_f64;
+        let mut descent = 0.0_f64;
+        let mut line_gap = 0.0_f64;
         for ch in text.chars() {
-            width += fallback_char_width_ratio(ch) * fontsize;
-            if char_count > 0 && style.spacing != 0.0 {
-                width += style.spacing;
-            }
-            char_count += 1;
+            let g = face.glyph(ch, &state, 1.0, 1.0);
+            width += g.advance;
+            ascent = ascent.max(g.ascent);
+            descent = descent.max(g.descent);
+            line_gap = line_gap.max(g.line_gap);
         }
-        let height = fontsize;
-        let descent = fontsize * 0.20;
-        let extlead = fontsize * 0.12;
-        (
-            width * scale_x,
-            height * scale_y,
-            descent * scale_y,
-            extlead * scale_y,
-        )
+        if !text.is_empty() {
+            width -= state.spacing * state.scalex / 100.0;
+        }
+        (width, ascent + descent, descent, line_gap)
     }
 }
 
@@ -1861,11 +1576,8 @@ impl EvaluatedLine {
 enum LayoutItem {
     Glyph {
         ch: char,
-        advance: f64,
-        ascent: f64,
-        descent: f64,
+        glyph: Glyph,
         state: RunState,
-        karaoke_fill_frac: f64,
     },
     Drawing {
         path: Option<Path>,
@@ -1878,21 +1590,21 @@ enum LayoutItem {
 impl LayoutItem {
     fn width(&self) -> f64 {
         match self {
-            Self::Glyph { advance, .. } => *advance,
+            Self::Glyph { glyph, .. } => glyph.advance,
             Self::Drawing { width, .. } => *width,
         }
     }
 
     fn ascent(&self) -> f64 {
         match self {
-            Self::Glyph { ascent, .. } => *ascent,
+            Self::Glyph { glyph, .. } => glyph.ascent,
             Self::Drawing { height, .. } => *height,
         }
     }
 
     fn descent(&self) -> f64 {
         match self {
-            Self::Glyph { descent, .. } => *descent,
+            Self::Glyph { glyph, .. } => glyph.descent,
             Self::Drawing { .. } => 0.0,
         }
     }
@@ -1935,7 +1647,14 @@ struct PlacedItem {
     state: RunState,
     transform: Transform,
     karaoke_fill_frac: f64,
+    bold_stroke: f32,
     is_drawing: bool,
+}
+
+impl PlacedItem {
+    fn sweeping(&self) -> bool {
+        self.karaoke_fill_frac > 0.0 && self.karaoke_fill_frac < 1.0
+    }
 }
 
 fn ass_color_to_skia(color: Color, fade_mul: f64) -> SkiaColor {
@@ -2286,23 +2005,6 @@ pub(crate) fn compute_pixmap_bounds(pixmap: &Pixmap) -> RenderedBounds {
     }
 }
 
-fn fallback_char_width_ratio(ch: char) -> f64 {
-    if ch == ' ' || ch == '\u{00A0}' {
-        0.33
-    } else if matches!(ch, 'i' | 'l' | 'I' | '1' | '.' | ',' | '!' | '\'' | ':' | ';' | '|') {
-        0.36
-    } else if matches!(ch, 'W' | 'M' | 'w' | 'm' | '@' | '%') {
-        0.78
-    } else if ch.is_ascii() {
-        0.58
-    } else if (ch as u32) >= 0x2E80 {
-        // CJK / full-width ideographs & Kana
-        1.00
-    } else {
-        0.62
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -2320,15 +2022,74 @@ mod tests {
     }
 
     #[test]
+    fn bundled_font_draws_distinct_cjk_outlines_without_any_system_fonts() {
+        use ab_glyph::{Font, FontRef, GlyphId};
+
+        let font = FontRef::try_from_slice(crate::BUNDLED_CJK_FONT).unwrap();
+        let mut renderer = PureRustSubtitlesProvider::without_system_fonts();
+        let mut previous = None;
+        for ch in "简體漢字あア語A1".chars() {
+            let glyph = font.glyph_id(ch);
+            assert_ne!(glyph, GlyphId(0), "missing cmap entry for {ch}");
+            assert!(font.outline(glyph).is_some(), "missing outline for {ch}");
+            let text = format!(r"{{\fnMissing face\an5\pos(320,180)\fs92\bord0\shad0}}{ch}");
+            renderer.load_subtitles(&make_test_file(&text), None);
+            let image = renderer.render_to_pixmap(1.0, 640, 360).unwrap();
+            let bounds = compute_pixmap_bounds(&image);
+            assert!(bounds.has_pixels, "empty render for {ch}");
+            let ink = image.pixels().iter().filter(|p| p.alpha() > 0).count();
+            assert!(
+                ink < (bounds.width() * bounds.height()) as usize,
+                "rectangle for {ch}"
+            );
+            let pixels = image.data().to_vec();
+            assert!(
+                previous.as_ref() != Some(&pixels),
+                "repeated glyph for {ch}"
+            );
+            previous = Some(pixels);
+        }
+    }
+
+    #[test]
+    fn progressive_karaoke_sweeps_through_glyphs_and_across_style_runs() {
+        let file = make_test_file(r"{\an5\pos(320,180)\fs100\bord0\shad0\kf100}田{\fnMissing}田");
+        let mut provider = PureRustSubtitlesProvider::without_system_fonts();
+        provider.load_subtitles(&file, None);
+        let at_half = provider.render_to_pixmap(0.5, 640, 360).unwrap();
+        // Default primary is white, secondary is red. Uniform color blending
+        // would have green=128 in both glyphs at this time.
+        let mut white = 0;
+        let mut red = 0;
+        for (i, pixel) in at_half.pixels().iter().enumerate() {
+            if pixel.alpha() < 250 {
+                continue;
+            }
+            if i % 640 < 320 {
+                assert!(pixel.green() > 245);
+                white += 1;
+            } else {
+                assert!(pixel.green() < 5 && pixel.red() > 245);
+                red += 1;
+            }
+        }
+        assert!(white > 100 && red > 100);
+        let at_quarter = provider.render_to_pixmap(0.25, 640, 360).unwrap();
+        let mut first_glyph = at_quarter
+            .pixels()
+            .iter()
+            .enumerate()
+            .filter(|(i, pixel)| i % 640 < 320 && pixel.alpha() > 245);
+        assert!(first_glyph.clone().any(|(_, p)| p.green() > 245));
+        assert!(first_glyph.any(|(_, p)| p.green() < 5));
+    }
+
+    #[test]
     fn merge_vertical_bands_respects_3px_threshold() {
         // Gap of 3 px (10..20 and 23..30) -> merged into (10, 30)
         // Gap of 4 px (30 and 34..45) -> separate band (34, 45)
-        let merged = RenderedBounds::merge_vertical_bands(vec![
-            (34, 45),
-            (10, 20),
-            (23, 30),
-            (15, 18),
-        ]);
+        let merged =
+            RenderedBounds::merge_vertical_bands(vec![(34, 45), (10, 20), (23, 30), (15, 18)]);
         assert_eq!(merged, vec![(10, 30), (34, 45)]);
         assert_eq!(RenderedBounds::merge_vertical_bands(vec![]), vec![]);
     }

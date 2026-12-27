@@ -8,6 +8,7 @@
 //! Style Manager, Styling Assistant, Plain Text Import, Timing Post-Processor, Translation
 //! Assistant, Version Check, Video Details, and Custom Aspect Ratio / Video Properties.
 
+use crate::ui::tr;
 use std::collections::BTreeSet;
 use std::path::PathBuf;
 use std::sync::mpsc;
@@ -560,18 +561,18 @@ fn show_about_dialog(egui_ctx: &egui::Context, st: &mut StandardDialogsState) {
         return;
     }
     let mut open = st.about_open;
-    egui::Window::new("About Aegisub-Rust")
+    egui::Window::new(tr("About Aegisub-Rust"))
         .open(&mut open)
         .resizable(false)
         .show(egui_ctx, |ui| {
-            ui.heading("Aegisub-Rust (SGMY Fork v3.5.1)");
-            ui.label("100% pure-Rust cross-platform subtitle editor for Windows, macOS, Linux, and Android.");
+            ui.heading(tr("Aegisub-Rust (SGMY Fork v3.5.1)"));
+            ui.label(tr("100% pure-Rust cross-platform subtitle editor for Windows, macOS, Linux, and Android."));
             ui.separator();
-            ui.label("• 12 Subtitle Formats (ASS, SSA, SRT, LRC, TTML, EBU STL, MKV, etc.)");
-            ui.label("• Pure-Rust tiny-skia ASS Renderer + 16-bit HDR10/HLG CPU Tonemapper");
-            ui.label("• Real-time E2EE Collaboration (Wire-compatible with samgum/Aegisub 3.5.1)");
-            ui.label("• AI Grammar Analysis, Batch Translate, Proofread & Forced Alignment");
-            ui.label("• Automation 4 (Lua 5.4) + Local Control Bridge & MCP");
+            ui.label(tr("• 12 Subtitle Formats (ASS, SSA, SRT, LRC, TTML, EBU STL, MKV, etc.)"));
+            ui.label(tr("• Pure-Rust tiny-skia ASS Renderer + 16-bit HDR10/HLG CPU Tonemapper"));
+            ui.label(tr("• Real-time E2EE Collaboration (Wire-compatible with samgum/Aegisub 3.5.1)"));
+            ui.label(tr("• AI Grammar Analysis, Batch Translate, Proofread & Forced Alignment"));
+            ui.label(tr("• Automation 4 (Lua 5.4) + Local Control Bridge & MCP"));
             ui.separator();
             ui.hyperlink_to("https://sgmy.org/", "https://sgmy.org/");
         });
@@ -588,11 +589,11 @@ fn show_language_dialog(
     }
     let mut open = st.language_open;
     let mut apply = false;
-    egui::Window::new("Language")
+    egui::Window::new(tr("Language"))
         .open(&mut open)
         .default_size([360.0, 420.0])
         .show(egui_ctx, |ui| {
-            ui.label("Please choose a language (all 35 embedded catalogs):");
+            ui.label(tr("Please choose a language (all 35 embedded catalogs):"));
             ui.separator();
             ScrollArea::vertical().max_height(320.0).show(ui, |ui| {
                 for lang in aegisub_i18n::available_languages() {
@@ -602,7 +603,7 @@ fn show_language_dialog(
             });
             ui.separator();
             ui.horizontal(|ui| {
-                if ui.button("Apply").clicked() {
+                if ui.button(tr("Apply")).clicked() {
                     apply = true;
                 }
             });
@@ -629,7 +630,7 @@ fn show_attachments_dialog(
         return;
     }
     let mut open = st.attachments_open;
-    egui::Window::new("Attachment Manager")
+    egui::Window::new(tr("Attachment Manager"))
         .open(&mut open)
         .default_size([520.0, 360.0])
         .show(egui_ctx, |ui| {
@@ -641,7 +642,7 @@ fn show_attachments_dialog(
                         ui.label(
                             RichText::new(format!("({} bytes)", att.decode_bytes().len())).small(),
                         );
-                        if ui.small_button("Extract").clicked() {
+                        if ui.small_button(tr("Extract")).clicked() {
                             if let Some(dest) = native_save_file(
                                 "Extract Attachment",
                                 &att.get_filename(false),
@@ -651,13 +652,13 @@ fn show_attachments_dialog(
                                 let _ = std::fs::write(&dest, att.decode_bytes());
                             }
                         }
-                        if ui.small_button("Delete").clicked() {
+                        if ui.small_button(tr("Delete")).clicked() {
                             remove_idx = Some(i);
                         }
                     });
                 }
                 if ctx.subs.file().attachments.is_empty() {
-                    ui.label("No embedded font or graphic attachments.");
+                    ui.label(tr("No embedded font or graphic attachments."));
                 }
             });
             if let Some(idx) = remove_idx {
@@ -667,14 +668,14 @@ fn show_attachments_dialog(
             ui.separator();
             ui.horizontal(|ui| {
                 ui.text_edit_singleline(&mut st.attach_path_input);
-                if ui.button("Browse...").clicked() {
+                if ui.button(tr("Browse...")).clicked() {
                     if let Some(p) =
                         native_open_file("Attach Font / Graphic", "Fonts/Images", &["ttf", "otf", "ttc", "png", "jpg"])
                     {
                         st.attach_path_input = p.to_string_lossy().into_owned();
                     }
                 }
-                if ui.button("Attach").clicked() && !st.attach_path_input.trim().is_empty() {
+                if ui.button(tr("Attach")).clicked() && !st.attach_path_input.trim().is_empty() {
                     let p = PathBuf::from(st.attach_path_input.trim());
                     if let Ok(bytes) = std::fs::read(&p) {
                         let fname = p
@@ -705,28 +706,28 @@ fn show_automation_dialog(
     let mut reload_all = false;
     let mut add_path: Option<PathBuf> = None;
 
-    egui::Window::new("Automation Manager")
+    egui::Window::new(tr("Automation Manager"))
         .open(&mut open)
         .default_size([600.0, 420.0])
         .show(egui_ctx, |ui| {
             ui.horizontal(|ui| {
-                if ui.button("Reload Autoload Scripts").clicked() {
+                if ui.button(tr("Reload Autoload Scripts")).clicked() {
                     reload_all = true;
                 }
                 ui.text_edit_singleline(&mut st.automation_script_path);
-                if ui.button("Browse...").clicked() {
+                if ui.button(tr("Browse...")).clicked() {
                     if let Some(p) = native_open_file("Add Lua Script", "Lua Scripts", &["lua"]) {
                         st.automation_script_path = p.to_string_lossy().into_owned();
                     }
                 }
-                if ui.button("Add").clicked() && !st.automation_script_path.trim().is_empty() {
+                if ui.button(tr("Add")).clicked() && !st.automation_script_path.trim().is_empty() {
                     add_path = Some(PathBuf::from(st.automation_script_path.trim()));
                 }
             });
             ui.separator();
 
             ScrollArea::vertical().max_height(280.0).show(ui, |ui| {
-                ui.label(RichText::new("Loaded Scripts:").strong());
+                ui.label(RichText::new(tr("Loaded Scripts:")).strong());
                 for script in ctx.automation.autoload.scripts() {
                     let info = script.info();
                     ui.horizontal(|ui| {
@@ -746,12 +747,12 @@ fn show_automation_dialog(
                 }
 
                 ui.separator();
-                ui.label(RichText::new("Registered Macros:").strong());
+                ui.label(RichText::new(tr("Registered Macros:")).strong());
                 for m in ctx.automation.all_macros() {
                     ui.horizontal(|ui| {
                         ui.label(&m.feature.name);
                         ui.label(RichText::new(&m.feature.description).small().weak());
-                        if ui.small_button("Run").clicked() {
+                        if ui.small_button(tr("Run")).clicked() {
                             run_cmd = Some(m.feature.command_name.clone());
                         }
                     });
@@ -794,18 +795,18 @@ fn show_autosave_dialog(
     }
     let mut open = st.autosave_open;
     let mut load_path: Option<PathBuf> = None;
-    egui::Window::new("Open Autosaved Subtitles")
+    egui::Window::new(tr("Open Autosaved Subtitles"))
         .open(&mut open)
         .default_size([480.0, 300.0])
         .show(egui_ctx, |ui| {
             if st.autosave_files.is_empty() {
-                ui.label("No autosaved .ass files found in ?user/autosave.");
+                ui.label(tr("No autosaved .ass files found in ?user/autosave."));
             } else {
                 ScrollArea::vertical().max_height(240.0).show(ui, |ui| {
                     for p in &st.autosave_files {
                         ui.horizontal(|ui| {
                             ui.label(p.display().to_string());
-                            if ui.small_button("Open").clicked() {
+                            if ui.small_button(tr("Open")).clicked() {
                                 load_path = Some(p.clone());
                             }
                         });
@@ -862,7 +863,7 @@ fn show_color_picker_dialog(
             });
 
             // RGB sliders
-            ui.label(RichText::new("RGB").strong());
+            ui.label(RichText::new(tr("RGB")).strong());
             changed |= ui.add(egui::Slider::new(&mut rgb[0], 0..=255).text("R")).changed();
             changed |= ui.add(egui::Slider::new(&mut rgb[1], 0..=255).text("G")).changed();
             changed |= ui.add(egui::Slider::new(&mut rgb[2], 0..=255).text("B")).changed();
@@ -870,7 +871,7 @@ fn show_color_picker_dialog(
 
             // HSL sliders
             let (mut h, mut s, mut l) = rgb_to_hsl(rgb[0], rgb[1], rgb[2]);
-            ui.label(RichText::new("HSL (0..255)").strong());
+            ui.label(RichText::new(tr("HSL (0..255)")).strong());
             let mut hsl_changed = false;
             hsl_changed |= ui.add(egui::Slider::new(&mut h, 0..=255).text("H")).changed();
             hsl_changed |= ui.add(egui::Slider::new(&mut s, 0..=255).text("S")).changed();
@@ -883,7 +884,7 @@ fn show_color_picker_dialog(
 
             // HSV sliders
             let (mut vh, mut vs, mut vv) = rgb_to_hsv(rgb[0], rgb[1], rgb[2]);
-            ui.label(RichText::new("HSV (0..255)").strong());
+            ui.label(RichText::new(tr("HSV (0..255)")).strong());
             let mut hsv_changed = false;
             hsv_changed |= ui.add(egui::Slider::new(&mut vh, 0..=255).text("H")).changed();
             hsv_changed |= ui.add(egui::Slider::new(&mut vs, 0..=255).text("S")).changed();
@@ -902,7 +903,7 @@ fn show_color_picker_dialog(
             }
 
             ui.horizontal(|ui| {
-                ui.label("ASS:");
+                ui.label(tr("ASS:"));
                 if ui
                     .add(egui::TextEdit::singleline(&mut st.color_ass_buf).desired_width(110.0))
                     .lost_focus()
@@ -912,7 +913,7 @@ fn show_color_picker_dialog(
                         st.color_hex_buf = c.hex_formatted(false);
                     }
                 }
-                ui.label("HTML:");
+                ui.label(tr("HTML:"));
                 if ui
                     .add(egui::TextEdit::singleline(&mut st.color_hex_buf).desired_width(90.0))
                     .lost_focus()
@@ -926,7 +927,7 @@ fn show_color_picker_dialog(
 
             // Recent swatches
             ui.horizontal_wrapped(|ui| {
-                ui.label("Recent:");
+                ui.label(tr("Recent:"));
                 for &rc in &st.recent_colors {
                     let btn = egui::Button::new("  ").fill(Color32::from_rgb(rc.r, rc.g, rc.b));
                     if ui.add(btn).clicked() {
@@ -939,7 +940,7 @@ fn show_color_picker_dialog(
             });
 
             ui.separator();
-            if ui.button("Insert Tag into Active Line").clicked() {
+            if ui.button(tr("Insert Tag into Active Line")).clicked() {
                 apply = true;
             }
         });
@@ -990,12 +991,12 @@ fn show_font_picker_dialog(
     }
     let mut open = st.font_picker_open;
     let mut apply = false;
-    egui::Window::new("Select Font (\\fn)")
+    egui::Window::new(tr("Select Font (\\fn)"))
         .open(&mut open)
         .default_size([360.0, 380.0])
         .show(egui_ctx, |ui| {
             ui.horizontal(|ui| {
-                ui.label("Search:");
+                ui.label(tr("Search:"));
                 ui.text_edit_singleline(&mut st.font_search);
             });
             let q = st.font_search.to_ascii_lowercase();
@@ -1007,9 +1008,9 @@ fn show_font_picker_dialog(
                 }
             });
             ui.horizontal(|ui| {
-                ui.label("Font:");
+                ui.label(tr("Font:"));
                 ui.text_edit_singleline(&mut st.font_selected);
-                if ui.button("Insert \\fn").clicked() {
+                if ui.button(tr("Insert \\fn")).clicked() {
                     apply = true;
                 }
             });
@@ -1036,31 +1037,31 @@ fn show_dummy_video_dialog(
     }
     let mut open = st.dummy_video_open;
     let mut create = false;
-    egui::Window::new("Dummy Video Options")
+    egui::Window::new(tr("Dummy Video Options"))
         .open(&mut open)
         .resizable(false)
         .show(egui_ctx, |ui| {
             ui.horizontal(|ui| {
-                ui.label("Resolution:");
+                ui.label(tr("Resolution:"));
                 ui.add(egui::DragValue::new(&mut st.dummy_width).range(64..=3840));
                 ui.label("x");
                 ui.add(egui::DragValue::new(&mut st.dummy_height).range(64..=2160));
             });
             ui.horizontal(|ui| {
-                ui.label("Framerate (fps):");
+                ui.label(tr("Framerate (fps):"));
                 ui.text_edit_singleline(&mut st.dummy_fps);
             });
             ui.horizontal(|ui| {
-                ui.label("Duration (frames):");
+                ui.label(tr("Duration (frames):"));
                 ui.add(egui::DragValue::new(&mut st.dummy_frames).range(1..=1_000_000));
             });
             ui.horizontal(|ui| {
-                ui.label("Color:");
+                ui.label(tr("Color:"));
                 ui.color_edit_button_srgb(&mut st.dummy_color);
-                ui.checkbox(&mut st.dummy_checkerboard, "Checkerboard pattern");
+                ui.checkbox(&mut st.dummy_checkerboard, tr("Checkerboard pattern"));
             });
             ui.separator();
-            if ui.button("OK").clicked() {
+            if ui.button(tr("OK")).clicked() {
                 create = true;
             }
         });
@@ -1098,11 +1099,11 @@ fn show_export_dialog(
         .map(String::from)
         .collect();
 
-    egui::Window::new("Export Subtitles")
+    egui::Window::new(tr("Export Subtitles"))
         .open(&mut open)
         .default_size([480.0, 460.0])
         .show(egui_ctx, |ui| {
-            ui.label(RichText::new("Export Filters:").strong());
+            ui.label(RichText::new(tr("Export Filters:")).strong());
             for name in &filter_names {
                 let mut checked = st.export_selected_filters.contains(name);
                 if ui.checkbox(&mut checked, name).changed() {
@@ -1115,7 +1116,7 @@ fn show_export_dialog(
             }
             ui.separator();
             ui.horizontal(|ui| {
-                ui.label("Text Encoding:");
+                ui.label(tr("Text Encoding:"));
                 egui::ComboBox::from_id_salt("export_enc_combo")
                     .selected_text(&st.export_encoding)
                     .show_ui(ui, |ui| {
@@ -1125,9 +1126,9 @@ fn show_export_dialog(
                     });
             });
             ui.horizontal(|ui| {
-                ui.label("Output File:");
+                ui.label(tr("Output File:"));
                 ui.text_edit_singleline(&mut st.export_path);
-                if ui.button("Browse...").clicked() {
+                if ui.button(tr("Browse...")).clicked() {
                     if let Some(p) = native_save_file(
                         "Export Subtitles",
                         "export.ass",
@@ -1142,9 +1143,9 @@ fn show_export_dialog(
             // EBU Tech 3264 STL Config section
             if st.export_path.to_ascii_lowercase().ends_with(".stl") {
                 ui.separator();
-                ui.label(RichText::new("EBU Tech 3264 STL Options").strong());
+                ui.label(RichText::new(tr("EBU Tech 3264 STL Options")).strong());
                 ui.horizontal(|ui| {
-                    ui.label("TV Standard:");
+                    ui.label(tr("TV Standard:"));
                     egui::ComboBox::from_id_salt("ebu_tv_std")
                         .selected_text(format!("{:?}", st.ebu_settings.tv_standard))
                         .show_ui(ui, |ui| {
@@ -1161,7 +1162,7 @@ fn show_export_dialog(
                         });
                 });
                 ui.horizontal(|ui| {
-                    ui.label("Encoding:");
+                    ui.label(tr("Encoding:"));
                     egui::ComboBox::from_id_salt("ebu_enc")
                         .selected_text(format!("{:?}", st.ebu_settings.text_encoding))
                         .show_ui(ui, |ui| {
@@ -1178,7 +1179,7 @@ fn show_export_dialog(
                         });
                 });
                 ui.horizontal(|ui| {
-                    ui.label("Max Line Len:");
+                    ui.label(tr("Max Line Len:"));
                     ui.add(egui::DragValue::new(&mut st.ebu_settings.max_line_length).range(10..=100));
                     egui::ComboBox::from_id_salt("ebu_wrap")
                         .selected_text(format!("{:?}", st.ebu_settings.line_wrapping_mode))
@@ -1194,8 +1195,8 @@ fn show_export_dialog(
                         });
                 });
                 ui.horizontal(|ui| {
-                    ui.checkbox(&mut st.ebu_settings.translate_alignments, "Translate Alignments");
-                    ui.checkbox(&mut st.ebu_settings.inclusive_end_times, "Inclusive End Times");
+                    ui.checkbox(&mut st.ebu_settings.translate_alignments, tr("Translate Alignments"));
+                    ui.checkbox(&mut st.ebu_settings.inclusive_end_times, tr("Inclusive End Times"));
                     egui::ComboBox::from_id_salt("ebu_dsc")
                         .selected_text(format!("{:?}", st.ebu_settings.display_standard))
                         .show_ui(ui, |ui| {
@@ -1211,7 +1212,7 @@ fn show_export_dialog(
             }
 
             ui.separator();
-            if ui.button("Export...").clicked() {
+            if ui.button(tr("Export...")).clicked() {
                 run_export = true;
             }
             if !st.export_status.is_empty() {
@@ -1279,12 +1280,12 @@ fn show_fonts_collector_dialog(
     }
     let mut open = st.fonts_collector_open;
     let mut run = false;
-    egui::Window::new("Fonts Collector")
+    egui::Window::new(tr("Fonts Collector"))
         .open(&mut open)
         .default_size([560.0, 420.0])
         .show(egui_ctx, |ui| {
             ui.horizontal(|ui| {
-                ui.label("Action:");
+                ui.label(tr("Action:"));
                 egui::ComboBox::from_id_salt("fc_action_combo")
                     .selected_text(format!("{:?}", st.fc_action))
                     .show_ui(ui, |ui| {
@@ -1301,16 +1302,16 @@ fn show_fonts_collector_dialog(
             });
             if st.fc_action != FontsCollectorAction::CheckOnly {
                 ui.horizontal(|ui| {
-                    ui.label("Destination:");
+                    ui.label(tr("Destination:"));
                     ui.text_edit_singleline(&mut st.fc_dest_dir);
-                    if ui.button("Browse...").clicked() {
+                    if ui.button(tr("Browse...")).clicked() {
                         if let Some(d) = native_pick_folder("Fonts Destination Folder") {
                             st.fc_dest_dir = d.to_string_lossy().into_owned();
                         }
                     }
                 });
             }
-            if ui.button("Start").clicked() {
+            if ui.button(tr("Start")).clicked() {
                 run = true;
             }
             ui.separator();
@@ -1356,23 +1357,23 @@ fn show_jump_to_dialog(
     }
     let mut open = st.jump_to_open;
     let mut should_close = false;
-    egui::Window::new("Jump To")
+    egui::Window::new(tr("Jump To"))
         .open(&mut open)
         .resizable(false)
         .show(egui_ctx, |ui| {
             ui.horizontal(|ui| {
-                ui.label("Frame:");
+                ui.label(tr("Frame:"));
                 ui.add(egui::DragValue::new(&mut st.jump_frame).range(0..=ctx.video.frame_count().max(1) - 1));
-                if ui.button("Jump Frame").clicked() {
+                if ui.button(tr("Jump Frame")).clicked() {
                     ctx.video.jump_to_frame(st.jump_frame);
                     ctx.sync_audio_keyframes_and_video_pos();
                     should_close = true;
                 }
             });
             ui.horizontal(|ui| {
-                ui.label("Time:");
+                ui.label(tr("Time:"));
                 ui.text_edit_singleline(&mut st.jump_time_buf);
-                if ui.button("Jump Time").clicked() {
+                if ui.button(tr("Jump Time")).clicked() {
                     let ms = Time::from_ass_str(&st.jump_time_buf).ms();
                     ctx.video.jump_to_time(ms, TimeMode::Exact);
                     ctx.sync_audio_keyframes_and_video_pos();
@@ -1400,12 +1401,12 @@ fn show_kanji_timer_dialog(
         .map(|s| s.name.clone())
         .collect();
 
-    egui::Window::new("Kanji Timer")
+    egui::Window::new(tr("Kanji Timer"))
         .open(&mut open)
         .default_size([500.0, 340.0])
         .show(egui_ctx, |ui| {
             ui.horizontal(|ui| {
-                ui.label("Source Style (Timed):");
+                ui.label(tr("Source Style (Timed):"));
                 egui::ComboBox::from_id_salt("kt_src_style")
                     .selected_text(&st.kt_src_style)
                     .show_ui(ui, |ui| {
@@ -1413,7 +1414,7 @@ fn show_kanji_timer_dialog(
                             ui.selectable_value(&mut st.kt_src_style, s.clone(), s);
                         }
                     });
-                ui.label("Dest Style (Untimed):");
+                ui.label(tr("Dest Style (Untimed):"));
                 egui::ComboBox::from_id_salt("kt_dst_style")
                     .selected_text(&st.kt_dst_style)
                     .show_ui(ui, |ui| {
@@ -1423,7 +1424,7 @@ fn show_kanji_timer_dialog(
                     });
             });
 
-            if ui.button("Start / Load Pair").clicked() {
+            if ui.button(tr("Start / Load Pair")).clicked() {
                 let events = &ctx.subs.file().events;
                 let src = events
                     .iter()
@@ -1458,31 +1459,31 @@ fn show_kanji_timer_dialog(
             ui.label(format!("Preview output:   {}", st.kt_matcher.get_output_line()));
 
             ui.horizontal(|ui| {
-                if ui.button("Src +").clicked() {
+                if ui.button(tr("Src +")).clicked() {
                     st.kt_matcher.increase_source_match();
                 }
-                if ui.button("Src -").clicked() {
+                if ui.button(tr("Src -")).clicked() {
                     st.kt_matcher.decrease_source_match();
                 }
-                if ui.button("Dst +").clicked() {
+                if ui.button(tr("Dst +")).clicked() {
                     st.kt_matcher.increase_destination_match();
                 }
-                if ui.button("Dst -").clicked() {
+                if ui.button(tr("Dst -")).clicked() {
                     st.kt_matcher.decrease_destination_match();
                 }
-                if ui.button("Auto-Match").clicked() {
+                if ui.button(tr("Auto-Match")).clicked() {
                     st.kt_matcher.auto_match_japanese();
                 }
-                if ui.button("Accept Link").clicked() {
+                if ui.button(tr("Accept Link")).clicked() {
                     st.kt_matcher.accept_match();
                     st.kt_matcher.auto_match_japanese();
                 }
-                if ui.button("Undo Link").clicked() {
+                if ui.button(tr("Undo Link")).clicked() {
                     st.kt_matcher.undo_match();
                 }
             });
 
-            if ui.button("Apply Matched Karaoke to Dest Line").clicked() {
+            if ui.button(tr("Apply Matched Karaoke to Dest Line")).clicked() {
                 let out = st.kt_matcher.get_output_line();
                 if let Some(ev) = ctx.subs.file_mut().events.get_mut(st.kt_dst_idx) {
                     ev.text = out;
@@ -1503,15 +1504,15 @@ fn show_log_viewer_dialog(egui_ctx: &egui::Context, st: &mut StandardDialogsStat
         return;
     }
     let mut open = st.log_viewer_open;
-    egui::Window::new("Log Viewer")
+    egui::Window::new(tr("Log Viewer"))
         .open(&mut open)
         .default_size([560.0, 340.0])
         .show(egui_ctx, |ui| {
             ui.horizontal(|ui| {
-                if ui.button("Copy All").clicked() {
+                if ui.button(tr("Copy All")).clicked() {
                     ui.ctx().copy_text(st.log_entries.join("\n"));
                 }
-                if ui.button("Clear").clicked() {
+                if ui.button(tr("Clear")).clicked() {
                     st.log_entries.clear();
                 }
             });
@@ -1548,33 +1549,33 @@ fn show_paste_over_dialog(
         "Text",
         "Comment",
     ];
-    egui::Window::new("Paste Over")
+    egui::Window::new(tr("Paste Over"))
         .open(&mut open)
         .resizable(false)
         .show(egui_ctx, |ui| {
-            ui.label("Select fields to overwrite from clipboard:");
+            ui.label(tr("Select fields to overwrite from clipboard:"));
             for (i, lbl) in labels.iter().enumerate() {
                 ui.checkbox(&mut st.po_fields[i], *lbl);
             }
             ui.horizontal(|ui| {
-                if ui.small_button("All").clicked() {
+                if ui.small_button(tr("All")).clicked() {
                     st.po_fields = [true; 11];
                 }
-                if ui.small_button("None").clicked() {
+                if ui.small_button(tr("None")).clicked() {
                     st.po_fields = [false; 11];
                 }
-                if ui.small_button("Times").clicked() {
+                if ui.small_button(tr("Times")).clicked() {
                     st.po_fields = [false; 11];
                     st.po_fields[1] = true;
                     st.po_fields[2] = true;
                 }
-                if ui.small_button("Text").clicked() {
+                if ui.small_button(tr("Text")).clicked() {
                     st.po_fields = [false; 11];
                     st.po_fields[9] = true;
                 }
             });
             ui.separator();
-            if ui.button("Paste Over").clicked() {
+            if ui.button(tr("Paste Over")).clicked() {
                 do_paste = true;
             }
         });
@@ -1649,7 +1650,7 @@ fn show_properties_dialog(
     }
     let mut open = st.properties_open;
     let mut save = false;
-    egui::Window::new("Script Properties")
+    egui::Window::new(tr("Script Properties"))
         .open(&mut open)
         .default_size([440.0, 440.0])
         .show(egui_ctx, |ui| {
@@ -1669,12 +1670,12 @@ fn show_properties_dialog(
             row(ui, "Update Details:", &mut st.prop_update_details);
             ui.separator();
             ui.horizontal(|ui| {
-                ui.label("Resolution:");
+                ui.label(tr("Resolution:"));
                 ui.add(egui::DragValue::new(&mut st.prop_res_x).range(1..=16384));
                 ui.label("x");
                 ui.add(egui::DragValue::new(&mut st.prop_res_y).range(1..=16384));
                 if ui
-                    .add_enabled(ctx.video.is_loaded(), egui::Button::new("From Video"))
+                    .add_enabled(ctx.video.is_loaded(), egui::Button::new(tr("From Video")))
                     .clicked()
                 {
                     let (vw, vh) = ctx.video.display_resolution();
@@ -1683,19 +1684,19 @@ fn show_properties_dialog(
                 }
             });
             ui.horizontal(|ui| {
-                ui.label("Wrap Style:");
+                ui.label(tr("Wrap Style:"));
                 egui::ComboBox::from_id_salt("prop_wrap_combo")
                     .selected_text(format!("Mode {}", st.prop_wrap_style))
                     .show_ui(ui, |ui| {
-                        ui.selectable_value(&mut st.prop_wrap_style, 0, "0: Smart (top wider)");
-                        ui.selectable_value(&mut st.prop_wrap_style, 1, "1: End-of-line");
-                        ui.selectable_value(&mut st.prop_wrap_style, 2, "2: No word wrap");
-                        ui.selectable_value(&mut st.prop_wrap_style, 3, "3: Smart (bottom wider)");
+                        ui.selectable_value(&mut st.prop_wrap_style, 0, tr("0: Smart (top wider)"));
+                        ui.selectable_value(&mut st.prop_wrap_style, 1, tr("1: End-of-line"));
+                        ui.selectable_value(&mut st.prop_wrap_style, 2, tr("2: No word wrap"));
+                        ui.selectable_value(&mut st.prop_wrap_style, 3, tr("3: Smart (bottom wider)"));
                     });
             });
-            ui.checkbox(&mut st.prop_scaled_bs, "Scale Border and Shadow");
+            ui.checkbox(&mut st.prop_scaled_bs, tr("Scale Border and Shadow"));
             ui.horizontal(|ui| {
-                ui.label("YCbCr Matrix:");
+                ui.label(tr("YCbCr Matrix:"));
                 egui::ComboBox::from_id_salt("prop_ycbcr_combo")
                     .selected_text(&st.prop_ycbcr)
                     .show_ui(ui, |ui| {
@@ -1705,7 +1706,7 @@ fn show_properties_dialog(
                     });
             });
             ui.separator();
-            if ui.button("OK").clicked() {
+            if ui.button(tr("OK")).clicked() {
                 save = true;
             }
         });
@@ -1745,23 +1746,23 @@ fn show_resample_dialog(
     }
     let mut open = st.resample_open;
     let mut run = false;
-    egui::Window::new("Resample Resolution")
+    egui::Window::new(tr("Resample Resolution"))
         .open(&mut open)
         .resizable(false)
         .show(egui_ctx, |ui| {
             ui.horizontal(|ui| {
-                ui.label("Source:");
+                ui.label(tr("Source:"));
                 ui.add(egui::DragValue::new(&mut st.resample_cfg.source_x).range(1..=16384));
                 ui.label("x");
                 ui.add(egui::DragValue::new(&mut st.resample_cfg.source_y).range(1..=16384));
             });
             ui.horizontal(|ui| {
-                ui.label("Destination:");
+                ui.label(tr("Destination:"));
                 ui.add(egui::DragValue::new(&mut st.resample_cfg.dest_x).range(1..=16384));
                 ui.label("x");
                 ui.add(egui::DragValue::new(&mut st.resample_cfg.dest_y).range(1..=16384));
                 if ui
-                    .add_enabled(ctx.video.is_loaded(), egui::Button::new("From Video"))
+                    .add_enabled(ctx.video.is_loaded(), egui::Button::new(tr("From Video")))
                     .clicked()
                 {
                     let (vw, vh) = ctx.video.display_resolution();
@@ -1770,7 +1771,7 @@ fn show_resample_dialog(
                 }
             });
             ui.horizontal(|ui| {
-                ui.label("AR Mode:");
+                ui.label(tr("AR Mode:"));
                 egui::ComboBox::from_id_salt("resample_ar_mode")
                     .selected_text(format!("{:?}", st.resample_cfg.ar_mode))
                     .show_ui(ui, |ui| {
@@ -1785,15 +1786,15 @@ fn show_resample_dialog(
                     });
             });
             ui.horizontal(|ui| {
-                ui.label("Margins (L/R/T/B):");
+                ui.label(tr("Margins (L/R/T/B):"));
                 for m in &mut st.resample_cfg.margin {
                     ui.add(egui::DragValue::new(m).range(-4000..=4000));
                 }
             });
-            ui.checkbox(&mut st.resample_change_matrix, "Convert YCbCr Colorspace Matrix");
+            ui.checkbox(&mut st.resample_change_matrix, tr("Convert YCbCr Colorspace Matrix"));
             if st.resample_change_matrix {
                 ui.horizontal(|ui| {
-                    ui.label("From:");
+                    ui.label(tr("From:"));
                     egui::ComboBox::from_id_salt("resamp_src_m")
                         .selected_text(format!("{:?}", st.resample_src_matrix))
                         .show_ui(ui, |ui| {
@@ -1801,7 +1802,7 @@ fn show_resample_dialog(
                                 ui.selectable_value(&mut st.resample_src_matrix, m, format!("{m:?}"));
                             }
                         });
-                    ui.label("To:");
+                    ui.label(tr("To:"));
                     egui::ComboBox::from_id_salt("resamp_dst_m")
                         .selected_text(format!("{:?}", st.resample_dst_matrix))
                         .show_ui(ui, |ui| {
@@ -1812,7 +1813,7 @@ fn show_resample_dialog(
                 });
             }
             ui.separator();
-            if ui.button("Resample").clicked() {
+            if ui.button(tr("Resample")).clicked() {
                 run = true;
             }
         });
@@ -1861,25 +1862,25 @@ fn show_search_replace_dialog(
         .default_size([440.0, 260.0])
         .show(egui_ctx, |ui| {
             ui.horizontal(|ui| {
-                ui.label("Find what:");
+                ui.label(tr("Find what:"));
                 ui.text_edit_singleline(&mut st.search_settings.find);
             });
             if st.search_show_replace {
                 ui.horizontal(|ui| {
-                    ui.label("Replace with:");
+                    ui.label(tr("Replace with:"));
                     ui.text_edit_singleline(&mut st.search_settings.replace_with);
                 });
             }
             ui.horizontal_wrapped(|ui| {
-                ui.checkbox(&mut st.search_settings.match_case, "Match case");
-                ui.checkbox(&mut st.search_settings.use_regex, "Regular expression");
-                ui.checkbox(&mut st.search_settings.skip_comments, "Skip comments");
-                ui.checkbox(&mut st.search_settings.skip_tags, "Skip override tags");
-                ui.checkbox(&mut st.search_settings.affect_selected, "Selected lines only");
-                ui.checkbox(&mut st.search_settings.exact_match, "Exact match");
+                ui.checkbox(&mut st.search_settings.match_case, tr("Match case"));
+                ui.checkbox(&mut st.search_settings.use_regex, tr("Regular expression"));
+                ui.checkbox(&mut st.search_settings.skip_comments, tr("Skip comments"));
+                ui.checkbox(&mut st.search_settings.skip_tags, tr("Skip override tags"));
+                ui.checkbox(&mut st.search_settings.affect_selected, tr("Selected lines only"));
+                ui.checkbox(&mut st.search_settings.exact_match, tr("Exact match"));
             });
             ui.horizontal(|ui| {
-                ui.label("In field:");
+                ui.label(tr("In field:"));
                 for (f, lbl) in [
                     (SearchField::Text, "Text"),
                     (SearchField::Style, "Style"),
@@ -1891,7 +1892,7 @@ fn show_search_replace_dialog(
             });
             ui.separator();
             ui.horizontal(|ui| {
-                if ui.button("Find Next").clicked() {
+                if ui.button(tr("Find Next")).clicked() {
                     ctx.search_engine.configure(st.search_settings.clone());
                     let start_line = ctx.selection.active_line_idx.unwrap_or(0);
                     let start_byte = ctx.edit_sel_end;
@@ -1914,7 +1915,7 @@ fn show_search_replace_dialog(
                         Err(e) => st.search_status = format!("Error: {e}"),
                     }
                 }
-                if st.search_show_replace && ui.button("Replace Next").clicked() {
+                if st.search_show_replace && ui.button(tr("Replace Next")).clicked() {
                     ctx.search_engine.configure(st.search_settings.clone());
                     let start_line = ctx.selection.active_line_idx.unwrap_or(0);
                     let sel_clone = ctx.selection.selected_indices.clone();
@@ -1938,7 +1939,7 @@ fn show_search_replace_dialog(
                         Err(e) => st.search_status = format!("Error: {e}"),
                     }
                 }
-                if st.search_show_replace && ui.button("Replace All").clicked() {
+                if st.search_show_replace && ui.button(tr("Replace All")).clicked() {
                     ctx.search_engine.configure(st.search_settings.clone());
                     let sel_clone = ctx.selection.selected_indices.clone();
                     match ctx
@@ -1973,23 +1974,23 @@ fn show_select_lines_dialog(
     }
     let mut open = st.select_lines_open;
     let mut run = false;
-    egui::Window::new("Select Lines")
+    egui::Window::new(tr("Select Lines"))
         .open(&mut open)
         .default_size([400.0, 260.0])
         .show(egui_ctx, |ui| {
             ui.horizontal(|ui| {
-                ui.label("Match:");
+                ui.label(tr("Match:"));
                 ui.text_edit_singleline(&mut st.sl_text);
             });
             ui.horizontal_wrapped(|ui| {
-                ui.checkbox(&mut st.sl_match_case, "Match case");
-                ui.checkbox(&mut st.sl_regex, "Regex");
-                ui.checkbox(&mut st.sl_invert, "Doesn't match");
-                ui.checkbox(&mut st.sl_dialogue, "Dialogue");
-                ui.checkbox(&mut st.sl_comments, "Comments");
+                ui.checkbox(&mut st.sl_match_case, tr("Match case"));
+                ui.checkbox(&mut st.sl_regex, tr("Regex"));
+                ui.checkbox(&mut st.sl_invert, tr("Doesn't match"));
+                ui.checkbox(&mut st.sl_dialogue, tr("Dialogue"));
+                ui.checkbox(&mut st.sl_comments, tr("Comments"));
             });
             ui.horizontal(|ui| {
-                ui.label("Field:");
+                ui.label(tr("Field:"));
                 for (f, lbl) in [
                     (SearchField::Text, "Text"),
                     (SearchField::Style, "Style"),
@@ -2000,20 +2001,29 @@ fn show_select_lines_dialog(
                 }
             });
             ui.horizontal(|ui| {
-                ui.label("Action:");
-                ui.selectable_value(&mut st.sl_action, 0, "Set");
-                ui.selectable_value(&mut st.sl_action, 1, "Add");
-                ui.selectable_value(&mut st.sl_action, 2, "Subtract");
-                ui.selectable_value(&mut st.sl_action, 3, "Intersect");
+                ui.label(tr("Action:"));
+                ui.selectable_value(&mut st.sl_action, 0, tr("Set"));
+                ui.selectable_value(&mut st.sl_action, 1, tr("Add"));
+                ui.selectable_value(&mut st.sl_action, 2, tr("Subtract"));
+                ui.selectable_value(&mut st.sl_action, 3, tr("Intersect"));
             });
             ui.separator();
-            if ui.button("OK").clicked() {
+            if ui.button(tr("OK")).clicked() {
                 run = true;
             }
         });
 
     if run {
         let mut matched = BTreeSet::new();
+        let regex = if st.sl_regex {
+            match regex::RegexBuilder::new(&st.sl_text).case_insensitive(!st.sl_match_case).build() {
+                Ok(pattern) => Some(pattern),
+                Err(e) => {
+                    ctx.set_status(e.to_string());
+                    return;
+                }
+            }
+        } else { None };
         let needle_lower = st.sl_text.to_lowercase();
         for (i, ev) in ctx.subs.file().events.iter().enumerate() {
             if ev.comment && !st.sl_comments {
@@ -2028,7 +2038,7 @@ fn show_select_lines_dialog(
                 SearchField::Actor => &ev.actor,
                 SearchField::Effect => &ev.effect,
             };
-            let hit = if st.sl_text.is_empty() {
+            let hit = if let Some(re) = &regex { re.is_match(hay) } else if st.sl_text.is_empty() {
                 true
             } else if st.sl_match_case {
                 hay.contains(&st.sl_text)
@@ -2069,40 +2079,40 @@ fn show_shift_times_dialog(
     }
     let mut open = st.shift_times_open;
     let mut apply = false;
-    egui::Window::new("Shift Times")
+    egui::Window::new(tr("Shift Times"))
         .open(&mut open)
         .resizable(false)
         .show(egui_ctx, |ui| {
             ui.horizontal(|ui| {
-                ui.radio_value(&mut st.shift_by_frames, false, "Time:");
+                ui.radio_value(&mut st.shift_by_frames, false, tr("Time:"));
                 ui.add_enabled(
                     !st.shift_by_frames,
                     egui::TextEdit::singleline(&mut st.shift_time_buf).desired_width(90.0),
                 );
             });
             ui.horizontal(|ui| {
-                ui.radio_value(&mut st.shift_by_frames, true, "Frames:");
+                ui.radio_value(&mut st.shift_by_frames, true, tr("Frames:"));
                 ui.add_enabled(
                     st.shift_by_frames,
                     egui::DragValue::new(&mut st.shift_frames).range(0..=1_000_000),
                 );
             });
             ui.horizontal(|ui| {
-                ui.radio_value(&mut st.shift_backward, false, "Forward");
-                ui.radio_value(&mut st.shift_backward, true, "Backward");
+                ui.radio_value(&mut st.shift_backward, false, tr("Forward"));
+                ui.radio_value(&mut st.shift_backward, true, tr("Backward"));
             });
             ui.separator();
-            ui.label("Affect:");
-            ui.radio_value(&mut st.shift_affect, 0, "All rows");
-            ui.radio_value(&mut st.shift_affect, 1, "Selected rows");
-            ui.radio_value(&mut st.shift_affect, 2, "Selection onward");
+            ui.label(tr("Affect:"));
+            ui.radio_value(&mut st.shift_affect, 0, tr("All rows"));
+            ui.radio_value(&mut st.shift_affect, 1, tr("Selected rows"));
+            ui.radio_value(&mut st.shift_affect, 2, tr("Selection onward"));
             ui.separator();
-            ui.label("Times:");
-            ui.radio_value(&mut st.shift_times, 0, "Start and End times");
-            ui.radio_value(&mut st.shift_times, 1, "Start times only");
-            ui.radio_value(&mut st.shift_times, 2, "End times only");
+            ui.label(tr("Times:"));
+            ui.radio_value(&mut st.shift_times, 0, tr("Start and End times"));
+            ui.radio_value(&mut st.shift_times, 1, tr("Start times only"));
+            ui.radio_value(&mut st.shift_times, 2, tr("End times only"));
             ui.separator();
-            if ui.button("OK").clicked() {
+            if ui.button(tr("OK")).clicked() {
                 apply = true;
             }
         });
@@ -2166,14 +2176,14 @@ fn show_spellchecker_dialog(
         return;
     }
     let mut open = st.spellchecker_open;
-    egui::Window::new("Spell Checker")
+    egui::Window::new(tr("Spell Checker"))
         .open(&mut open)
         .default_size([440.0, 320.0])
         .show(egui_ctx, |ui| {
             ui.horizontal(|ui| {
-                ui.checkbox(&mut st.spell_skip_comments, "Skip comments");
-                ui.checkbox(&mut st.spell_skip_upper, "Skip UPPERCASE");
-                if ui.button("Scan Subtitles").clicked() {
+                ui.checkbox(&mut st.spell_skip_comments, tr("Skip comments"));
+                ui.checkbox(&mut st.spell_skip_upper, tr("Skip UPPERCASE"));
+                if ui.button(tr("Scan Subtitles")).clicked() {
                     st.spell_errors = st.spell_checker.check_file(
                         ctx.subs.file(),
                         &SpellCheckOptions {
@@ -2200,17 +2210,17 @@ fn show_spellchecker_dialog(
                     err.word
                 ));
                 ui.horizontal(|ui| {
-                    ui.label("Replace with:");
+                    ui.label(tr("Replace with:"));
                     ui.text_edit_singleline(&mut st.spell_replace_buf);
                 });
-                ui.label("Suggestions:");
+                ui.label(tr("Suggestions:"));
                 ScrollArea::vertical().max_height(110.0).show(ui, |ui| {
                     for s in &err.suggestions {
                         ui.selectable_value(&mut st.spell_replace_buf, s.clone(), s);
                     }
                 });
                 ui.horizontal(|ui| {
-                    if ui.button("Replace").clicked() && !st.spell_replace_buf.is_empty() {
+                    if ui.button(tr("Replace")).clicked() && !st.spell_replace_buf.is_empty() {
                         let line_idx = err.row.saturating_sub(1);
                         if let Some(ev) = ctx.subs.file_mut().events.get_mut(line_idx) {
                             if err.end_byte <= ev.text.len()
@@ -2227,16 +2237,16 @@ fn show_spellchecker_dialog(
                         }
                         st.spell_cursor += 1;
                     }
-                    if ui.button("Ignore").clicked() {
+                    if ui.button(tr("Ignore")).clicked() {
                         st.spell_cursor += 1;
                     }
-                    if ui.button("Add to Dictionary").clicked() {
+                    if ui.button(tr("Add to Dictionary")).clicked() {
                         st.spell_checker.add_word(&err.word);
                         st.spell_cursor += 1;
                     }
                 });
             } else {
-                ui.label("No spelling errors remaining.");
+                ui.label(tr("No spelling errors remaining."));
             }
         });
     st.spellchecker_open = open;
@@ -2254,40 +2264,40 @@ fn show_style_editor_dialog(
     let mut apply = false;
     let mut ok = false;
 
-    egui::Window::new(format!("Style Editor — {}", st.style_editor_draft.name))
+    egui::Window::new(format!("{} — {}", tr("Style Editor"), st.style_editor_draft.name))
         .open(&mut open)
         .default_size([560.0, 520.0])
         .show(egui_ctx, |ui| {
             let s = &mut st.style_editor_draft;
-            ScrollArea::vertical().max_height(430.0).show(ui, |ui| {
+            ScrollArea::vertical().max_height((egui_ctx.screen_rect().height()-170.0).clamp(240.0,720.0)).show(ui, |ui| {
                 ui.horizontal(|ui| {
-                    ui.label("Style Name:");
+                    ui.label(tr("Style Name:"));
                     ui.text_edit_singleline(&mut s.name);
                 });
                 ui.horizontal(|ui| {
-                    ui.label("Font:");
+                    ui.label(tr("Font:"));
                     ui.text_edit_singleline(&mut s.font);
-                    ui.label("Size:");
+                    ui.label(tr("Size:"));
                     ui.add(egui::DragValue::new(&mut s.fontsize).range(1.0..=400.0));
                 });
                 ui.horizontal(|ui| {
-                    ui.checkbox(&mut s.bold, "Bold");
-                    ui.checkbox(&mut s.italic, "Italic");
-                    ui.checkbox(&mut s.underline, "Underline");
-                    ui.checkbox(&mut s.strikeout, "Strikeout");
+                    ui.checkbox(&mut s.bold, tr("Bold"));
+                    ui.checkbox(&mut s.italic, tr("Italic"));
+                    ui.checkbox(&mut s.underline, tr("Underline"));
+                    ui.checkbox(&mut s.strikeout, tr("Strikeout"));
                 });
                 ui.separator();
 
                 let color_row = |ui: &mut Ui, label: &str, c: &mut Color| {
                     ui.horizontal(|ui| {
-                        ui.label(label);
+                        ui.label(tr(label));
                         let mut rgb = [c.r, c.g, c.b];
                         if ui.color_edit_button_srgb(&mut rgb).changed() {
                             c.r = rgb[0];
                             c.g = rgb[1];
                             c.b = rgb[2];
                         }
-                        ui.label("Alpha:");
+                        ui.label(tr("Alpha:"));
                         ui.add(egui::DragValue::new(&mut c.a).range(0..=255));
                     });
                 };
@@ -2298,34 +2308,34 @@ fn show_style_editor_dialog(
 
                 ui.separator();
                 ui.horizontal(|ui| {
-                    ui.label("Scale X%:");
+                    ui.label(tr("Scale X%:"));
                     ui.add(egui::DragValue::new(&mut s.scalex).range(1.0..=1000.0));
-                    ui.label("Scale Y%:");
+                    ui.label(tr("Scale Y%:"));
                     ui.add(egui::DragValue::new(&mut s.scaley).range(1.0..=1000.0));
-                    ui.label("Spacing:");
+                    ui.label(tr("Spacing:"));
                     ui.add(egui::DragValue::new(&mut s.spacing).range(-100.0..=100.0));
-                    ui.label("Angle:");
+                    ui.label(tr("Angle:"));
                     ui.add(egui::DragValue::new(&mut s.angle).range(-360.0..=360.0));
                 });
                 ui.horizontal(|ui| {
-                    ui.label("Outline:");
+                    ui.label(tr("Outline:"));
                     ui.add(egui::DragValue::new(&mut s.outline_w).range(0.0..=50.0).speed(0.1));
-                    ui.label("Shadow:");
+                    ui.label(tr("Shadow:"));
                     ui.add(egui::DragValue::new(&mut s.shadow_w).range(0.0..=50.0).speed(0.1));
-                    ui.radio_value(&mut s.borderstyle, 1, "Outline");
-                    ui.radio_value(&mut s.borderstyle, 3, "Opaque Box");
+                    ui.radio_value(&mut s.borderstyle, 1, tr("Outline"));
+                    ui.radio_value(&mut s.borderstyle, 3, tr("Opaque Box"));
                 });
                 ui.horizontal(|ui| {
-                    ui.label("Margins L/R/V:");
+                    ui.label(tr("Margins L/R/V:"));
                     for m in &mut s.margin {
                         ui.add(egui::DragValue::new(m).range(0..=9999));
                     }
-                    ui.label("Encoding:");
+                    ui.label(tr("Encoding:"));
                     ui.add(egui::DragValue::new(&mut s.encoding).range(0..=255));
                 });
 
                 // 3x3 Alignment grid (ASS numpad 7..9 / 4..6 / 1..3)
-                ui.label("Alignment:");
+                ui.label(tr("Alignment:"));
                 for row in [[7, 8, 9], [4, 5, 6], [1, 2, 3]] {
                     ui.horizontal(|ui| {
                         for an in row {
@@ -2336,7 +2346,7 @@ fn show_style_editor_dialog(
 
                 // Live Preview Box
                 ui.separator();
-                ui.label("Live Preview:");
+                ui.label(tr("Live Preview:"));
                 ui.text_edit_singleline(&mut st.style_editor_preview_text);
                 let (rect, _) = ui.allocate_exact_size(egui::vec2(480.0, 52.0), egui::Sense::hover());
                 let p = ui.painter_at(rect);
@@ -2365,10 +2375,10 @@ fn show_style_editor_dialog(
 
             ui.separator();
             ui.horizontal(|ui| {
-                if ui.button("Apply").clicked() {
+                if ui.button(tr("Apply")).clicked() {
                     apply = true;
                 }
-                if ui.button("OK").clicked() {
+                if ui.button(tr("OK")).clicked() {
                     ok = true;
                 }
             });
@@ -2416,13 +2426,13 @@ fn show_style_manager_dialog(
     let mut open = st.style_manager_open;
     let mut edit_style_name: Option<String> = None;
 
-    egui::Window::new("Styles Manager")
+    egui::Window::new(tr("Styles Manager"))
         .open(&mut open)
         .default_size([620.0, 400.0])
         .show(egui_ctx, |ui| {
             ui.columns(2, |cols| {
                 // Left: Storage catalog
-                cols[0].label(RichText::new("Storage Catalog").strong());
+                cols[0].label(RichText::new(tr("Storage Catalog")).strong());
                 ScrollArea::vertical()
                     .id_salt("sm_storage_scroll")
                     .max_height(260.0)
@@ -2435,7 +2445,7 @@ fn show_style_manager_dialog(
                         }
                     });
                 cols[0].horizontal(|ui| {
-                    if ui.button("Copy to Script ->").clicked() {
+                    if ui.button(tr("Copy to Script ->")).clicked() {
                         if let Some(idx) = st.sm_selected_storage {
                             if let Some(s) = st.style_storage.styles.get(idx).cloned() {
                                 if ctx.subs.file().get_style(&s.name).is_none() {
@@ -2445,7 +2455,7 @@ fn show_style_manager_dialog(
                             }
                         }
                     }
-                    if ui.button("Delete").clicked() {
+                    if ui.button(tr("Delete")).clicked() {
                         if let Some(idx) = st.sm_selected_storage {
                             if idx < st.style_storage.styles.len() {
                                 st.style_storage.styles.remove(idx);
@@ -2456,7 +2466,7 @@ fn show_style_manager_dialog(
                 });
 
                 // Right: Current Script Styles
-                cols[1].label(RichText::new("Current Script").strong());
+                cols[1].label(RichText::new(tr("Current Script")).strong());
                 let script_names: Vec<String> = ctx
                     .subs
                     .file()
@@ -2476,7 +2486,7 @@ fn show_style_manager_dialog(
                         }
                     });
                 cols[1].horizontal_wrapped(|ui| {
-                    if ui.button("New").clicked() {
+                    if ui.button(tr("New")).clicked() {
                         let mut s = AssStyle::default();
                         s.name = format!("Style {}", ctx.subs.file().styles.len() + 1);
                         s.update_data();
@@ -2485,14 +2495,14 @@ fn show_style_manager_dialog(
                         ctx.subs.commit("new style", CommitType::STYLES, None);
                         edit_style_name = Some(name);
                     }
-                    if ui.button("Edit").clicked() {
+                    if ui.button(tr("Edit")).clicked() {
                         if let Some(idx) = st.sm_selected_script {
                             if let Some(s) = ctx.subs.file().styles.get(idx) {
                                 edit_style_name = Some(s.name.clone());
                             }
                         }
                     }
-                    if ui.button("Duplicate").clicked() {
+                    if ui.button(tr("Duplicate")).clicked() {
                         if let Some(idx) = st.sm_selected_script {
                             if let Some(mut s) = ctx.subs.file().styles.get(idx).cloned() {
                                 s.name = format!("{} Copy", s.name);
@@ -2502,7 +2512,7 @@ fn show_style_manager_dialog(
                             }
                         }
                     }
-                    if ui.button("<- Copy to Storage").clicked() {
+                    if ui.button(tr("<- Copy to Storage")).clicked() {
                         if let Some(idx) = st.sm_selected_script {
                             if let Some(s) = ctx.subs.file().styles.get(idx).cloned() {
                                 st.style_storage.styles.push(s);
@@ -2510,7 +2520,7 @@ fn show_style_manager_dialog(
                         }
                     }
                     if ui
-                        .add_enabled(ctx.subs.file().styles.len() > 1, egui::Button::new("Delete"))
+                        .add_enabled(ctx.subs.file().styles.len() > 1, egui::Button::new(tr("Delete")))
                         .clicked()
                     {
                         if let Some(idx) = st.sm_selected_script {
@@ -2556,16 +2566,16 @@ fn show_styling_assistant_dialog(
         .map(|l| l.style.clone())
         .unwrap_or_default();
 
-    egui::Window::new("Styling Assistant")
+    egui::Window::new(tr("Styling Assistant"))
         .open(&mut open)
         .default_size([440.0, 320.0])
         .show(egui_ctx, |ui| {
-            ui.label(RichText::new("Current Line:").strong());
+            ui.label(RichText::new(tr("Current Line:")).strong());
             ui.label(&cur_text);
             ui.label(format!("Current Style: {cur_style}"));
             ui.separator();
             ui.horizontal(|ui| {
-                ui.label("Type style:");
+                ui.label(tr("Type style:"));
                 ui.text_edit_singleline(&mut st.sa_filter);
             });
             let q = st.sa_filter.to_ascii_lowercase();
@@ -2590,15 +2600,15 @@ fn show_styling_assistant_dialog(
                 ctx.refresh_original_text();
             }
             ui.horizontal(|ui| {
-                if ui.button("Play Audio").clicked() {
+                if ui.button(tr("Play Audio")).clicked() {
                     let r = ctx.active_audio_line_range();
                     ctx.audio.play_range(r);
                 }
-                if ui.button("Prev Line").clicked() {
+                if ui.button(tr("Prev Line")).clicked() {
                     let total = ctx.subs.file().events.len();
                     ctx.selection.prev_line(total);
                 }
-                if ui.button("Next Line").clicked() {
+                if ui.button(tr("Next Line")).clicked() {
                     let total = ctx.subs.file().events.len();
                     ctx.selection.next_line(total);
                 }
@@ -2617,30 +2627,30 @@ fn show_txt_import_dialog(
     }
     let mut open = st.txt_import_open;
     let mut do_import = false;
-    egui::Window::new("Plain Text Import Options")
+    egui::Window::new(tr("Plain Text Import Options"))
         .open(&mut open)
         .resizable(false)
         .show(egui_ctx, |ui| {
             ui.horizontal(|ui| {
-                ui.label("File:");
+                ui.label(tr("File:"));
                 ui.text_edit_singleline(&mut st.txt_import_path);
-                if ui.button("Browse...").clicked() {
+                if ui.button(tr("Browse...")).clicked() {
                     if let Some(p) = native_open_file("Import Plain Text", "Text", &["txt"]) {
                         st.txt_import_path = p.to_string_lossy().into_owned();
                     }
                 }
             });
             ui.horizontal(|ui| {
-                ui.label("Actor separator:");
+                ui.label(tr("Actor separator:"));
                 ui.text_edit_singleline(&mut st.txt_import_opts.actor_separator);
             });
             ui.horizontal(|ui| {
-                ui.label("Comment starter:");
+                ui.label(tr("Comment starter:"));
                 ui.text_edit_singleline(&mut st.txt_import_opts.comment_starter);
             });
-            ui.checkbox(&mut st.txt_import_opts.include_blank, "Include blank lines");
+            ui.checkbox(&mut st.txt_import_opts.include_blank, tr("Include blank lines"));
             ui.separator();
-            if ui.button("Import").clicked() {
+            if ui.button(tr("Import")).clicked() {
                 do_import = true;
             }
         });
@@ -2675,50 +2685,50 @@ fn show_timing_pp_dialog(
     }
     let mut open = st.timing_pp_open;
     let mut run = false;
-    egui::Window::new("Timing Post-Processor")
+    egui::Window::new(tr("Timing Post-Processor"))
         .open(&mut open)
         .default_size([440.0, 420.0])
         .show(egui_ctx, |ui| {
             let c = &mut st.timing_pp_cfg;
-            ui.checkbox(&mut c.selection_only, "Affect selected lines only");
+            ui.checkbox(&mut c.selection_only, tr("Affect selected lines only"));
             ui.separator();
 
-            ui.checkbox(&mut c.enable_lead_in, "Add Lead-In");
+            ui.checkbox(&mut c.enable_lead_in, tr("Add Lead-In"));
             ui.horizontal(|ui| {
-                ui.label("Lead-In (ms):");
+                ui.label(tr("Lead-In (ms):"));
                 ui.add(egui::DragValue::new(&mut c.lead_in_ms).range(0..=5000));
             });
-            ui.checkbox(&mut c.enable_lead_out, "Add Lead-Out");
+            ui.checkbox(&mut c.enable_lead_out, tr("Add Lead-Out"));
             ui.horizontal(|ui| {
-                ui.label("Lead-Out (ms):");
+                ui.label(tr("Lead-Out (ms):"));
                 ui.add(egui::DragValue::new(&mut c.lead_out_ms).range(0..=5000));
             });
 
             ui.separator();
-            ui.checkbox(&mut c.enable_adjacent, "Make adjacent subtitles continuous");
+            ui.checkbox(&mut c.enable_adjacent, tr("Make adjacent subtitles continuous"));
             ui.horizontal(|ui| {
-                ui.label("Max gap (ms):");
+                ui.label(tr("Max gap (ms):"));
                 ui.add(egui::DragValue::new(&mut c.adjacent_gap_ms).range(0..=10000));
-                ui.label("Max overlap (ms):");
+                ui.label(tr("Max overlap (ms):"));
                 ui.add(egui::DragValue::new(&mut c.adjacent_overlap_ms).range(0..=5000));
             });
             ui.add(egui::Slider::new(&mut c.adjacent_bias, 0.0..=1.0).text("Adjacent bias"));
 
             ui.separator();
-            ui.checkbox(&mut c.enable_keyframes, "Snap to video keyframes");
+            ui.checkbox(&mut c.enable_keyframes, tr("Snap to video keyframes"));
             ui.horizontal(|ui| {
-                ui.label("Start before/after:");
+                ui.label(tr("Start before/after:"));
                 ui.add(egui::DragValue::new(&mut c.key_start_before_ms).range(0..=2000));
                 ui.add(egui::DragValue::new(&mut c.key_start_after_ms).range(0..=2000));
             });
             ui.horizontal(|ui| {
-                ui.label("End before/after:");
+                ui.label(tr("End before/after:"));
                 ui.add(egui::DragValue::new(&mut c.key_end_before_ms).range(0..=2000));
                 ui.add(egui::DragValue::new(&mut c.key_end_after_ms).range(0..=2000));
             });
 
             ui.separator();
-            if ui.button("Process").clicked() {
+            if ui.button(tr("Process")).clicked() {
                 run = true;
             }
             if !st.timing_pp_status.is_empty() {
@@ -2779,29 +2789,29 @@ fn show_translation_assistant_dialog(
         .open(&mut open)
         .default_size([480.0, 280.0])
         .show(egui_ctx, |ui| {
-            ui.label(RichText::new("Original:").strong());
+            ui.label(RichText::new(tr("Original:")).strong());
             ui.label(&orig);
             ui.separator();
-            ui.label(RichText::new("Translation:").strong());
+            ui.label(RichText::new(tr("Translation:")).strong());
             ui.add(
                 egui::TextEdit::multiline(&mut st.ta_translation_buf)
                     .desired_width(f32::INFINITY)
                     .desired_rows(3),
             );
             ui.horizontal_wrapped(|ui| {
-                if ui.button("Commit & Next").clicked() {
+                if ui.button(tr("Commit & Next")).clicked() {
                     op = Some(TranslationAssistantOp::CommitNext);
                 }
-                if ui.button("Preview").clicked() {
+                if ui.button(tr("Preview")).clicked() {
                     op = Some(TranslationAssistantOp::Preview);
                 }
-                if ui.button("Insert Original").clicked() {
+                if ui.button(tr("Insert Original")).clicked() {
                     op = Some(TranslationAssistantOp::InsertOriginal);
                 }
-                if ui.button("Prev").clicked() {
+                if ui.button(tr("Prev")).clicked() {
                     op = Some(TranslationAssistantOp::Prev);
                 }
-                if ui.button("Next").clicked() {
+                if ui.button(tr("Next")).clicked() {
                     op = Some(TranslationAssistantOp::Next);
                 }
             });
@@ -2822,15 +2832,15 @@ fn show_version_check_dialog(
         return;
     }
     let mut open = st.version_check_open;
-    egui::Window::new("Version Check")
+    egui::Window::new(tr("Version Check"))
         .open(&mut open)
         .default_size([460.0, 260.0])
         .show(egui_ctx, |ui| {
-            ui.label(RichText::new("Current Version: Aegisub-Rust 3.5.1 (SGMY Fork)").strong());
+            ui.label(RichText::new(tr("Current Version: Aegisub-Rust 3.5.1 (SGMY Fork)")).strong());
             ui.separator();
             ui.horizontal(|ui| {
                 if ui
-                    .add_enabled(!st.version_check_busy, egui::Button::new("Check for Updates"))
+                    .add_enabled(!st.version_check_busy, egui::Button::new(tr("Check for Updates")))
                     .clicked()
                 {
                     if let Some(runtime) = rt {
@@ -2881,7 +2891,7 @@ fn show_video_details_dialog(
         return;
     }
     let mut open = st.video_details_open;
-    egui::Window::new("Video Details")
+    egui::Window::new(tr("Video Details"))
         .open(&mut open)
         .resizable(false)
         .show(egui_ctx, |ui| {
@@ -2907,7 +2917,7 @@ fn show_video_details_dialog(
                     ui.label(RichText::new(format!("⚠ {w}")).color(Color32::YELLOW));
                 }
             } else {
-                ui.label("No video currently loaded.");
+                ui.label(tr("No video currently loaded."));
             }
         });
     st.video_details_open = open;
@@ -2923,12 +2933,12 @@ fn show_custom_ar_dialog(
     }
     let mut open = st.custom_ar_open;
     let mut should_close = false;
-    egui::Window::new("Custom Aspect Ratio")
+    egui::Window::new(tr("Custom Aspect Ratio"))
         .open(&mut open)
         .resizable(false)
         .show(egui_ctx, |ui| {
             ui.horizontal(|ui| {
-                ui.label("Aspect Ratio (0.5 .. 5.0):");
+                ui.label(tr("Aspect Ratio (0.5 .. 5.0):"));
                 ui.add(egui::DragValue::new(&mut st.custom_ar_value).range(0.5..=5.0).speed(0.01));
             });
             ui.horizontal(|ui| {
@@ -2945,7 +2955,7 @@ fn show_custom_ar_dialog(
                     st.custom_ar_value = 9.0 / 16.0;
                 }
             });
-            if ui.button("Apply").clicked() {
+            if ui.button(tr("Apply")).clicked() {
                 ctx.video.set_custom_aspect_ratio(st.custom_ar_value);
                 should_close = true;
             }

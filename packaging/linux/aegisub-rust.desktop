@@ -1,0 +1,17 @@
+[Desktop Entry]
+Version=1.0
+Type=Application
+Name=Aegisub Rust
+GenericName=Subtitle Editor
+GenericName[zh_CN]=字幕编辑器
+GenericName[zh_TW]=字幕編輯器
+Comment=Create, time and edit subtitles and song lyrics
+Comment[zh_CN]=制作字幕与歌词，编辑文本与时间轴
+Comment[zh_TW]=製作字幕與歌詞，編輯文字與時間軸
+Exec=aegisub-rust %f
+TryExec=aegisub-rust
+Icon=aegisub-rust
+Terminal=false
+Categories=AudioVideo;AudioVideoEditing;
+Keywords=subtitles;captions;lyrics;video;audio;
+MimeType=application/x-subrip;application/x-srt;application/ttml+xml;text/x-ass;text/x-lrc;text/x-ssa;

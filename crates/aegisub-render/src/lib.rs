@@ -9,6 +9,9 @@ pub mod provider;
 
 use thiserror::Error;
 
+/// The same OFL-licensed typeface is available to egui and ASS without a filesystem.
+pub const BUNDLED_CJK_FONT: &[u8] = include_bytes!("../../../assets/fonts/NotoSansCJKsc-Regular.otf");
+
 /// Unified error type for `aegisub-render`.
 #[derive(Debug, Error)]
 pub enum RenderError {

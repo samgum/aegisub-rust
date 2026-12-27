@@ -2,202 +2,182 @@ name: CI
 
 on:
   push:
-    branches: [ main ]
+    branches: [main]
   pull_request:
-    branches: [ main ]
+    branches: [main]
   workflow_dispatch:
     inputs:
       run_macos:
-        description: 'Also run macOS build & test (slower runner queue)'
-        required: false
-        default: false
+        description: Also build and test macOS arm64
         type: boolean
+        default: false
+  workflow_call:
+    inputs:
+      run_macos:
+        type: boolean
+        default: false
+      release_abis:
+        type: boolean
+        default: false
+    secrets:
+      ANDROID_KEYSTORE_BASE64:
+        required: false
+      ANDROID_STORE_PASSWORD:
+        required: false
+      ANDROID_KEY_ALIAS:
+        required: false
+      ANDROID_KEY_PASSWORD:
+        required: false
+
+permissions:
+  contents: read
 
 env:
   CARGO_TERM_COLOR: always
   RUST_BACKTRACE: 1
 
 jobs:
-  # ---------------------------------------------------------------------------
-  # Linux (Ubuntu): full workspace check, clippy, unit/integration tests, build
-  # ---------------------------------------------------------------------------
   linux:
-    name: Linux (x86_64) — Test & Build
+    name: Linux (x86_64) — tests, GUI screenshots and packages
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-
-      - name: Install Linux GUI & audio dev libraries
+      - name: Install GUI, audio, capture and packaging dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y \
-            libasound2-dev \
-            libxkbcommon-dev \
-            libwayland-dev \
-            libgtk-3-dev \
-            libgl1-mesa-dev \
-            libxcb-render0-dev \
-            libxcb-shape0-dev \
-            libxcb-xfixes0-dev \
-            pkg-config
-
+          sudo apt-get install -y libasound2-dev libxkbcommon-dev libwayland-dev libgtk-3-dev \
+            libgl1-mesa-dev libgl1-mesa-dri libxcb-render0-dev libxcb-shape0-dev \
+            libxcb-xfixes0-dev pkg-config xvfb xauth ffmpeg desktop-file-utils dpkg-dev
       - uses: dtolnay/rust-toolchain@stable
         with:
-          components: clippy, rustfmt
-
+          components: clippy
       - uses: Swatinem/rust-cache@v2
-
-      - name: Run full workspace unit & integration tests
+      - name: Run all unit and integration tests
         run: cargo test --workspace --all-targets --no-fail-fast
-
-      - name: Run Clippy static analysis
+      - name: Run Clippy
         run: cargo clippy --workspace --all-targets --no-deps
-
-      - name: Build release binaries (GUI + CLI/MCP)
+      - name: Build release binaries
         run: cargo build --release -p aegisub-app -p aegisub-cli
-
-      - name: Upload Linux artifacts
+      - name: Capture release GUI using software OpenGL
+        id: screenshots
+        run: |
+          timeout 180s xvfb-run -a -s "-screen 0 1920x1200x24" env LIBGL_ALWAYS_SOFTWARE=1 \
+            target/release/aegisub-rust --screenshot-suite screenshots
+      - name: Upload GUI screenshots including partial results
+        if: always() && steps.screenshots.outcome != 'skipped'
         uses: actions/upload-artifact@v4
+        with:
+          name: gui-screenshots
+          path: screenshots/*.png
+          if-no-files-found: error
+      - name: Package and inspect DEB and tarball
+        if: "!cancelled() && steps.screenshots.outcome != 'skipped'"
+        id: package
+        run: bash packaging/linux/package.sh
+      - uses: actions/upload-artifact@v4
+        if: "!cancelled() && steps.package.outcome == 'success'"
         with:
           name: aegisub-rust-linux-x86_64
           path: |
-            target/release/aegisub-rust
-            target/release/aegisub-cli
+            dist/*.deb
+            dist/*.tar.gz
+          if-no-files-found: error
+          compression-level: 0
 
-  # ---------------------------------------------------------------------------
-  # Windows (MSVC): full workspace test & release build
-  # ---------------------------------------------------------------------------
   windows:
-    name: Windows (x86_64-msvc) — Test & Build
+    name: Windows (x86_64-msvc) — tests, installer and portable ZIP
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
-
       - uses: dtolnay/rust-toolchain@stable
-
       - uses: Swatinem/rust-cache@v2
-
-      - name: Run full workspace unit & integration tests
+      - name: Run all unit and integration tests
         run: cargo test --workspace --all-targets --no-fail-fast
-
-      - name: Build release binaries (GUI + CLI/MCP)
+      - name: Build release binaries
         run: cargo build --release -p aegisub-app -p aegisub-cli
-
-      - name: Upload Windows artifacts
-        uses: actions/upload-artifact@v4
+      - name: Package and test installer and portable ZIP
+        shell: pwsh
+        run: ./packaging/windows/package.ps1
+      - uses: actions/upload-artifact@v4
         with:
           name: aegisub-rust-windows-x86_64
           path: |
-            target/release/aegisub-rust.exe
-            target/release/aegisub-cli.exe
+            dist/*-Setup.exe
+            dist/*-portable.zip
+          if-no-files-found: error
+          compression-level: 0
 
-  # ---------------------------------------------------------------------------
-  # Android (arm64-v8a / armeabi-v7a / x86_64): cross-compile on Linux runner
-  # ---------------------------------------------------------------------------
   android:
-    name: Android (arm64-v8a + APK) — Cross-Compile
+    name: Android — native build and signed APK
     runs-on: ubuntu-latest
+    env:
+      MULTI_ABI: ${{ inputs.release_abis || false }}
     steps:
       - uses: actions/checkout@v4
-
-      - name: Set up JDK 21 (Temurin)
-        uses: actions/setup-java@v4
+      - uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: '21'
-
-      - name: Set up Gradle 8.10.2
-        uses: gradle/actions/setup-gradle@v4
+      - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.10.2'
-
       - uses: dtolnay/rust-toolchain@stable
         with:
           targets: aarch64-linux-android,armv7-linux-androideabi,x86_64-linux-android
-
       - uses: Swatinem/rust-cache@v2
-
       - name: Install cargo-ndk
         run: cargo install cargo-ndk --locked
-
       - name: Locate or install Android NDK
         run: |
-          NDK_PATH="${ANDROID_NDK_LATEST_HOME:-${ANDROID_NDK_HOME:-${ANDROID_NDK_ROOT:-}}}"
-          if [ -z "$NDK_PATH" ] || [ ! -d "$NDK_PATH" ]; then
-            NDK_PATH="$(ls -d "${ANDROID_HOME:-/usr/local/lib/android/sdk}"/ndk/* 2>/dev/null | sort -V | tail -n 1 || true)"
+          ndk="${ANDROID_NDK_LATEST_HOME:-${ANDROID_NDK_HOME:-${ANDROID_NDK_ROOT:-}}}"
+          if [[ ! -d "$ndk" ]]; then
+            ndk=$(find "$ANDROID_HOME/ndk" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -1 || true)
           fi
-          if [ -z "$NDK_PATH" ] || [ ! -d "$NDK_PATH" ]; then
-            echo "Installing Android NDK via sdkmanager..."
-            yes | "${ANDROID_HOME:-/usr/local/lib/android/sdk}/cmdline-tools/latest/bin/sdkmanager" "ndk;27.2.12479018"
-            NDK_PATH="${ANDROID_HOME:-/usr/local/lib/android/sdk}/ndk/27.2.12479018"
+          if [[ ! -d "$ndk" ]]; then
+            "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" 'ndk;27.2.12479018'
+            ndk="$ANDROID_HOME/ndk/27.2.12479018"
           fi
-          echo "Using ANDROID_NDK_HOME=$NDK_PATH"
-          echo "ANDROID_NDK_HOME=$NDK_PATH" >> "$GITHUB_ENV"
-
-      - name: Check portable crates for Android (aarch64-linux-android)
+          echo "ANDROID_NDK_HOME=$ndk" >> "$GITHUB_ENV"
+      - name: Check portable crates on Android
         run: |
-          cargo ndk -t arm64-v8a check \
-            -p aegisub-core \
-            -p aegisub-ass \
-            -p aegisub-formats \
-            -p aegisub-audio \
-            -p aegisub-video \
-            -p aegisub-render \
-            -p aegisub-collab \
-            -p aegisub-ai \
-            -p aegisub-tools \
-            -p aegisub-i18n \
-            -p aegisub-automation \
-            -p aegisub-commands
-
-      - name: Build Android native library (arm64-v8a)
+          cargo ndk -t arm64-v8a -p 24 check --workspace --exclude aegisub-cli --exclude aegisub-app
+      - name: Build Android native libraries
         run: |
-          cargo ndk -t arm64-v8a -o android/app/src/main/jniLibs build --release -p aegisub-app --lib --no-default-features --features android
-
-      - name: Build installable Android APK (arm64-v8a)
-        working-directory: android
-        run: |
-          SDK_DIR="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
-          export ANDROID_HOME="$SDK_DIR"
-          export ANDROID_SDK_ROOT="$SDK_DIR"
-          if [ -x "$SDK_DIR/cmdline-tools/latest/bin/sdkmanager" ]; then
-            yes | "$SDK_DIR/cmdline-tools/latest/bin/sdkmanager" --licenses >/dev/null 2>&1 || true
+          targets=(-t arm64-v8a)
+          if [[ "$MULTI_ABI" == true ]]; then
+            targets+=(-t armeabi-v7a -t x86_64)
           fi
-          gradle assembleDebug --no-daemon --stacktrace
-
-      - name: Upload Android native .so and APK artifacts
-        uses: actions/upload-artifact@v4
+          cargo ndk "${targets[@]}" -p 24 -o android/app/src/main/jniLibs build \
+            --release -p aegisub-app --lib --no-default-features --features android
+      - name: Assemble, sign and verify APK
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ inputs.release_abis && secrets.ANDROID_KEYSTORE_BASE64 || '' }}
+          ANDROID_KEY_ALIAS: ${{ inputs.release_abis && secrets.ANDROID_KEY_ALIAS || '' }}
+          ANDROID_STORE_PASSWORD: ${{ inputs.release_abis && secrets.ANDROID_STORE_PASSWORD || '' }}
+          ANDROID_KEY_PASSWORD: ${{ inputs.release_abis && secrets.ANDROID_KEY_PASSWORD || '' }}
+        run: bash packaging/android/package.sh
+      - uses: actions/upload-artifact@v4
         with:
-          name: aegisub-rust-android-arm64-v8a
+          name: aegisub-rust-android-${{ inputs.release_abis && 'universal' || 'arm64-v8a' }}
+          path: dist/*.apk
           if-no-files-found: error
-          path: |
-            android/app/src/main/jniLibs/arm64-v8a/libaegisub_app.so
-            android/app/build/outputs/apk/debug/app-debug.apk
+          compression-level: 0
 
-  # ---------------------------------------------------------------------------
-  # macOS (Optional — triggered manually via workflow_dispatch to save queue)
-  # ---------------------------------------------------------------------------
   macos:
-    name: macOS (arm64) — Optional Build & Test
-    if: github.event_name == 'workflow_dispatch' && inputs.run_macos == true
+    name: macOS (arm64) — tests, app bundle and DMG
+    if: inputs.run_macos == true
     runs-on: macos-latest
     steps:
       - uses: actions/checkout@v4
-
       - uses: dtolnay/rust-toolchain@stable
-
       - uses: Swatinem/rust-cache@v2
-
-      - name: Run workspace tests
-        run: cargo test --workspace --all-targets
-
-      - name: Build release binaries
-        run: cargo build --release -p aegisub-app -p aegisub-cli
-
-      - name: Upload macOS artifacts
-        uses: actions/upload-artifact@v4
+      - run: cargo test --workspace --all-targets --no-fail-fast
+      - run: cargo build --release -p aegisub-app -p aegisub-cli
+      - name: Build and verify application bundle and DMG
+        run: bash packaging/macos/package.sh
+      - uses: actions/upload-artifact@v4
         with:
           name: aegisub-rust-macos-arm64
-          path: |
-            target/release/aegisub-rust
-            target/release/aegisub-cli
+          path: dist/*.dmg
+          if-no-files-found: error
+          compression-level: 0

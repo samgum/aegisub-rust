@@ -10,7 +10,7 @@ use lru::LruCache;
 use parking_lot::Mutex;
 use serde::{Deserialize, Serialize};
 
-use crate::provider::{RenderedBounds, SubtitlesProvider};
+use crate::provider::{PureRustSubtitlesProvider, RenderedBounds, SubtitlesProvider};
 
 /// Maximum entries in each per-line overflow result LRU cache.
 pub const MAX_RESULT_CACHE_ENTRIES: usize = 512;
@@ -80,7 +80,7 @@ struct CachedOverflowEntry {
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 struct FontCacheKey {
     font: String,
-    pixel_size: i32,
+    pixel_size: u64,
     bold: bool,
     italic: bool,
 }
@@ -260,6 +260,43 @@ impl SubtitleOverflowChecker {
         result
     }
 
+    /// Incrementally refine visible lines without replacing the video provider's script.
+    /// Pass a shared per-frame budget of zero while playing or editing. Cached exact
+    /// results are still returned immediately and never consume the budget.
+    pub fn check_visible_line(
+        &self,
+        file: &AssFile,
+        line: &AssDialogue,
+        resolution: (u32, u32),
+        provider: &PureRustSubtitlesProvider,
+        budget: &mut usize,
+    ) -> OverflowResult {
+        let (w, h) = resolution;
+        if !self.config.enabled || line.comment || line.text.is_empty() {
+            return OverflowResult::default();
+        }
+        if self.config.mode == OverflowMode::CharacterLimit {
+            return self.check_character_limit(line, &line.text);
+        }
+        if w == 0 || h == 0 {
+            return OverflowResult::default();
+        }
+
+        let signature = self.cache_signature(file, line, w, h);
+        if let Some(cached) = cache_hit(&self.exact_cache, line.id, &line.text, &signature) {
+            return cached;
+        }
+        let fast = self.check_text(file, line, &line.text, w, h, provider);
+        if *budget == 0 {
+            return fast;
+        }
+        *budget -= 1;
+        let exact = Self::probe_bounds(line, &line.text, w, h, |time_ms, nowrap| {
+            provider.isolated_bounds(line, time_ms, resolution, nowrap)
+        });
+        self.store_exact(line.id, &line.text, &signature, fast, exact)
+    }
+
     /// Authoritative rendered-bounds check (Mode 1 character limit, or Mode 0 exact rendered bounds
     /// with `WrapStyle=2` comparison and auto-wrap detection).
     ///
@@ -290,12 +327,33 @@ impl SubtitleOverflowChecker {
         }
 
         // Reuse or compute provisional character-level ranges from fast pass.
-        let mut result = match cache_hit(&self.fast_cache, line.id, text, &signature) {
+        let result = match cache_hit(&self.fast_cache, line.id, text, &signature) {
             Some(fast) => fast,
             None => self.measure_fast(file, line, text, video_width, video_height, &*provider, true),
         };
 
-        let exact = self.check_rendered_exact(file, line, text, video_width, video_height, provider);
+        let normal = make_single_line_file(file, line, text, false);
+        let mut nowrap = None;
+        let exact = Self::probe_bounds(line, text, video_width, video_height, |time_ms, disable_wrap| {
+            let script = if disable_wrap {
+                &*nowrap.get_or_insert_with(|| make_single_line_file(file, line, text, true))
+            } else {
+                &normal
+            };
+            provider.load_subtitles(script, Some(time_ms));
+            provider.get_rendered_bounds(time_ms as f64 / 1000.0, video_width, video_height)
+        });
+        self.store_exact(line.id, text, &signature, result, exact)
+    }
+
+    fn store_exact(
+        &self,
+        id: i32,
+        text: &str,
+        signature: &str,
+        mut result: OverflowResult,
+        exact: OverflowResult,
+    ) -> OverflowResult {
         result.overflows = exact.overflows;
         result.outside_video = exact.outside_video;
         result.auto_wrapped = exact.auto_wrapped;
@@ -309,7 +367,7 @@ impl SubtitleOverflowChecker {
             });
         }
 
-        cache_store(&self.exact_cache, line.id, text, &signature, &result);
+        cache_store(&self.exact_cache, id, text, signature, &result);
         result
     }
 
@@ -392,12 +450,10 @@ impl SubtitleOverflowChecker {
         raw: &str,
         provider: &dyn SubtitlesProvider,
     ) -> f64 {
-        let pixel_size = (state.fontsize * state.script_to_video_y * state.scaley / 100.0)
-            .max(1.0)
-            .floor() as i32;
+        let pixel_size = state.fontsize.max(1.0);
         let key = FontCacheKey {
             font: state.font.clone(),
-            pixel_size,
+            pixel_size: pixel_size.to_bits(),
             bold: state.bold,
             italic: state.italic,
         };
@@ -411,7 +467,7 @@ impl SubtitleOverflowChecker {
             }
         }
 
-        let probe_style = make_probe_style(state, pixel_size as f64);
+        let probe_style = make_probe_style(state, pixel_size);
         let (w, _, _, _) = provider.measure_text_extents(&probe_style, raw);
 
         let mut cache = self.char_width_cache.lock();
@@ -433,7 +489,7 @@ impl SubtitleOverflowChecker {
         raw: &str,
         provider: &dyn SubtitlesProvider,
     ) -> f64 {
-        self.get_cached_raw_char_width(state, raw, provider) * state.scalex / 100.0
+        self.get_cached_raw_char_width(state, raw, provider) * state.script_to_video_x * state.scalex / 100.0
     }
 
     fn measure_run_text(
@@ -445,12 +501,9 @@ impl SubtitleOverflowChecker {
         if raw.is_empty() {
             return 0.0;
         }
-        let pixel_size = (state.fontsize * state.script_to_video_y * state.scaley / 100.0)
-            .max(1.0)
-            .floor();
-        let probe_style = make_probe_style(state, pixel_size);
+        let probe_style = make_probe_style(state, state.fontsize);
         let (w, _, _, _) = provider.measure_text_extents(&probe_style, raw);
-        w * state.scalex / 100.0
+        w * state.script_to_video_x * state.scalex / 100.0
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -473,12 +526,10 @@ impl SubtitleOverflowChecker {
         let default_style = AssStyle::default();
         let style = file.get_style(&line.style).unwrap_or(&default_style);
         let scale_x = video_width as f64 / script_w as f64;
-        let scale_y = video_height as f64 / script_h as f64;
         let video_w = video_width as f64;
 
         let mut base = TextState::from_style(style);
         base.script_to_video_x = scale_x;
-        base.script_to_video_y = scale_y;
         let mut state = base.clone();
         let mut layout = LayoutState {
             alignment: style.alignment,
@@ -682,24 +733,18 @@ impl SubtitleOverflowChecker {
         result
     }
 
-    fn check_rendered_exact(
-        &self,
-        file: &AssFile,
+    fn probe_bounds(
         line: &AssDialogue,
         text: &str,
         video_width: u32,
         video_height: u32,
-        provider: &mut dyn SubtitlesProvider,
+        mut render: impl FnMut(i32, bool) -> RenderedBounds,
     ) -> OverflowResult {
         let mut result = OverflowResult::default();
-        let normal_file = make_single_line_file(file, line, text, false);
-        let mut nowrap_file: Option<AssFile> = None;
         let stripped = aegisub_ass::strip_tags(text);
 
         for time_ms in sample_times(line, text) {
-            let time_sec = time_ms as f64 / 1000.0;
-            provider.load_subtitles(&normal_file, Some(time_ms));
-            let normal = provider.get_rendered_bounds(time_sec, video_width, video_height);
+            let normal = render(time_ms, false);
 
             if is_outside_video(&normal, video_width, video_height) {
                 result.overflows = true;
@@ -711,6 +756,7 @@ impl SubtitleOverflowChecker {
                 && (text.contains("\\pos") || text.contains("\\move"))
                 && !text.contains("\\clip")
                 && !text.contains("\\iclip")
+                && !text.contains("\\fad")
                 && !text.contains("\\alpha&HFF")
                 && !text.contains("\\1a&HFF")
                 && !stripped.is_empty()
@@ -720,10 +766,7 @@ impl SubtitleOverflowChecker {
                 return result;
             }
 
-            let nw_file = nowrap_file
-                .get_or_insert_with(|| make_single_line_file(file, line, text, true));
-            provider.load_subtitles(nw_file, Some(time_ms));
-            let nowrap = provider.get_rendered_bounds(time_sec, video_width, video_height);
+            let nowrap = render(time_ms, true);
 
             if appears_auto_wrapped(&normal, &nowrap, video_width, video_height) {
                 result.overflows = true;
@@ -745,12 +788,10 @@ struct TextState {
     font: String,
     fontsize: f64,
     scalex: f64,
-    scaley: f64,
     spacing: f64,
     outline_w: f64,
     shadow_w: f64,
     script_to_video_x: f64,
-    script_to_video_y: f64,
     bold: bool,
     italic: bool,
     drawing: i32,
@@ -762,12 +803,10 @@ impl TextState {
             font: style.font.clone(),
             fontsize: style.fontsize,
             scalex: style.scalex,
-            scaley: style.scaley,
             spacing: style.spacing,
             outline_w: style.outline_w,
             shadow_w: style.shadow_w,
             script_to_video_x: 1.0,
-            script_to_video_y: 1.0,
             bold: style.bold,
             italic: style.italic,
             drawing: 0,
@@ -1198,7 +1237,8 @@ fn apply_override_block(
             state.scalex = parse_number(text, &mut pos, base.scalex);
         } else if rest.starts_with("fscy") {
             pos += 4;
-            state.scaley = parse_number(text, &mut pos, base.scaley);
+            // Vertical scaling affects height only, never the horizontal advance.
+            parse_number(text, &mut pos, 100.0);
         } else if rest.starts_with("fsp") {
             pos += 3;
             state.spacing = parse_number(text, &mut pos, base.spacing);
@@ -1252,7 +1292,6 @@ fn apply_override_block(
             } else if let Some(s) = ass.get_style(style_name) {
                 let mut reset = TextState::from_style(s);
                 reset.script_to_video_x = base.script_to_video_x;
-                reset.script_to_video_y = base.script_to_video_y;
                 *state = reset;
             } else {
                 *state = base.clone();
@@ -1277,7 +1316,6 @@ fn apply_override_block(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::provider::PureRustSubtitlesProvider;
     use aegisub_core::Time;
 
     fn make_file_and_line(text: &str) -> (AssFile, AssDialogue) {
@@ -1382,6 +1420,37 @@ mod tests {
         checker.invalidate_all();
         assert_eq!(checker.fast_cache_len(), 0);
         assert_eq!(checker.exact_cache_len(), 0);
+    }
+
+    #[test]
+    fn visible_probe_respects_frame_budget_and_preserves_video_script() {
+        let checker = SubtitleOverflowChecker::new(OverflowConfig {
+            enabled: true,
+            mode: OverflowMode::RenderedWidth,
+            character_limit: 1,
+        });
+        let (mut file, _) = make_file_and_line("影片字幕");
+        let (_, offscreen) = make_file_and_line(r"{\an7\pos(80,600)}越界");
+        file.events.push(offscreen.clone());
+        let mut provider = PureRustSubtitlesProvider::without_system_fonts();
+        provider.load_subtitles(&file, None);
+        let before = provider.get_rendered_bounds(1.0, 640, 360);
+        assert!(before.has_pixels);
+        let probe = |budget: &mut usize| {
+            checker.check_visible_line(&file, &offscreen, (640, 360), &provider, budget)
+        };
+        let mut budget = 0;
+        assert!(!probe(&mut budget).overflows); // width-only estimate
+        budget = 1;
+        assert!(probe(&mut budget).outside_video);
+        assert_eq!(budget, 0);
+        budget = 1;
+        assert!(probe(&mut budget).outside_video);
+        assert_eq!(budget, 1); // exact cache hit
+        assert_eq!(before, provider.get_rendered_bounds(1.0, 640, 360));
+
+        let (_, tall) = make_file_and_line(r"{\fscy500}短句测试");
+        assert!(!checker.check_text(&file, &tall, &tall.text, 640, 360, &provider).overflows);
     }
 
     #[test]

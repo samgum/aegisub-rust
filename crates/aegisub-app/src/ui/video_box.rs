@@ -2,6 +2,7 @@
 //! visual typesetting tools (plus 8 Vector Clip subtools), keyframe-annotated `VideoSlider`,
 //! overscan mask guide, playback controls, zoom selector, and `video_context` menu.
 
+use crate::ui::tr;
 use aegisub_ass::{
     parse_tags, update_text, AssDialogue, AssDialogueBlock, AssDialogueBlockOverride,
     AssOverrideTag, CommitType,
@@ -32,7 +33,7 @@ pub struct VideoBoxState {
     pub last_synced_active: Option<usize>,
     pub was_pointer_down: bool,
     pub last_hover_pos: Option<Pos2>,
-    pub zoom_percent: i32,
+    pub pan_mode: bool,
 }
 
 impl VideoBoxState {
@@ -46,7 +47,7 @@ impl VideoBoxState {
             last_synced_active: None,
             was_pointer_down: false,
             last_hover_pos: None,
-            zoom_percent: 100,
+            pan_mode: false,
         }
     }
 
@@ -454,13 +455,13 @@ pub fn show_video_box(
     if !ctx.video.is_loaded() {
         ui.vertical_centered(|ui| {
             ui.add_space(24.0);
-            ui.label(RichText::new("No video loaded").strong());
+            ui.label(RichText::new(tr("No video loaded")).strong());
             ui.add_space(8.0);
             ui.horizontal(|ui| {
-                if ui.button("Open Video...").clicked() {
+                if ui.button(tr("Open Video...")).clicked() {
                     triggered_cmd = Some("video/open".to_string());
                 }
-                if ui.button("Use Dummy Video...").clicked() {
+                if ui.button(tr("Use Dummy Video...")).clicked() {
                     triggered_cmd = Some("video/open/dummy".to_string());
                 }
             });
@@ -595,7 +596,7 @@ pub fn show_video_box(
 
             // Compute fitted display rect respecting zoom & aspect ratio
             let avail = ui.available_size();
-            let controls_reserve = if touch_friendly { 86.0 } else { 64.0 };
+            let controls_reserve = if touch_friendly { 160.0 } else if avail.x < 560.0 { 102.0 } else { 68.0 };
             let canvas_h = (avail.y - controls_reserve).max(120.0);
             let canvas_w = avail.x.max(160.0);
             let (canvas_rect, response) =
@@ -605,14 +606,31 @@ pub fn show_video_box(
             painter.rect_filled(canvas_rect, 0.0, Color32::from_rgb(16, 18, 22));
 
             let ar = ctx.video.aspect_ratio_value().clamp(0.5, 5.0) as f32;
-            let zoom = ctx.video.zoom().clamp(0.125, 4.0) as f32;
-            let fit_w = canvas_rect.width().min(canvas_rect.height() * ar);
-            let fit_h = fit_w / ar;
-            let draw_w = (fit_w * zoom).min(canvas_rect.width());
-            let draw_h = (fit_h * zoom).min(canvas_rect.height());
-            let (pan_x, pan_y) = ctx.video.pan_offset();
-            let video_center = canvas_rect.center() + Vec2::new(pan_x, pan_y);
-            let video_rect = Rect::from_center_size(video_center, Vec2::new(draw_w, draw_h));
+            let native_h = ctx.video.display_resolution().1.max(1) as f32 / ui.ctx().pixels_per_point();
+            let native_size = egui::vec2(native_h * ar, native_h);
+            let fit = (canvas_rect.width()/native_size.x).min(canvas_rect.height()/native_size.y);
+            ctx.video.update_fit_zoom(f64::from(fit));
+            let old_zoom = ctx.video.zoom() as f32;
+            let (px, py) = ctx.video.pan_offset();
+            let mut pan = egui::vec2(px, py);
+            if let Some(pointer) = response.hover_pos() {
+                let (scroll, pinch) = ui.input(|i| (i.raw_scroll_delta.y, i.multi_touch().map(|m| m.zoom_delta)));
+                if scroll != 0.0 || pinch.is_some() {
+                    let ratio = pinch.unwrap_or_else(|| (scroll/300.0).clamp(-0.5,0.5).exp());
+                    ctx.video.set_zoom(f64::from(old_zoom*ratio));
+                    let anchor = pointer - canvas_rect.center();
+                    pan = anchor + (pan-anchor)*(ctx.video.zoom() as f32 / old_zoom);
+                }
+            }
+            let panning = state.pan_mode || ui.input(|i| i.pointer.middle_down() || i.multi_touch().is_some());
+            if response.dragged_by(egui::PointerButton::Middle)
+                || (state.pan_mode && response.dragged_by(egui::PointerButton::Primary)) {
+                pan += response.drag_delta();
+            }
+            if panning && response.hovered() { ui.ctx().set_cursor_icon(egui::CursorIcon::Grab); }
+            let video_rect = preview_rect(canvas_rect, native_size, ctx.video.zoom() as f32, pan);
+            let offset = video_rect.center() - canvas_rect.center();
+            ctx.video.set_pan_offset(offset.x, offset.y);
 
             if let Some(ref tex) = state.texture {
                 painter.image(
@@ -686,7 +704,7 @@ pub fn show_video_box(
             };
 
             let mut vis_events = Vec::new();
-            if let Some(pos) = response.hover_pos() {
+            if let Some(pos) = response.hover_pos().filter(|_| !panning) {
                 let local = Vector2D::new(pos.x - canvas_rect.left(), pos.y - canvas_rect.top());
                 ctx.video_mouse_coords = ctx.visual_tool.to_script_coords(local);
                 if state.last_hover_pos != Some(pos) {
@@ -909,18 +927,39 @@ pub fn show_video_box(
                     .selected_text(format!("{cur_zoom_pct}%"))
                     .width(64.0)
                     .show_ui(ui, |ui| {
-                        for pct in [25, 50, 75, 100, 150, 200] {
+                        if ui.selectable_label(ctx.video.is_fitting(), tr("Fit")).clicked() { ctx.video.fit_window(); }
+                        for pct in [5, 10, 25, 50, 75, 100, 150, 200, 300, 400, 600, 800] {
                             if ui
-                                .selectable_label(cur_zoom_pct == pct, format!("{pct}%"))
+                                .selectable_label(!ctx.video.is_fitting() && cur_zoom_pct == pct, format!("{pct}%"))
                                 .clicked()
                             {
                                 ctx.video.set_zoom(pct as f64 / 100.0);
                             }
                         }
                     });
+                if ui.button(tr("Fit")).clicked() { ctx.video.fit_window(); }
+                ui.toggle_value(&mut state.pan_mode, tr("Pan")).on_hover_text(tr("Drag to pan, or hold the middle mouse button"));
             });
         });
     });
 
     triggered_cmd
+}
+
+/// Preserve the source aspect. The painter clips to the canvas, never the geometry itself.
+fn preview_rect(canvas: Rect, source: Vec2, zoom: f32, pan: Vec2) -> Rect {
+    let size = source * zoom;
+    let bound = ((size - canvas.size()) * 0.5).max(Vec2::ZERO);
+    Rect::from_center_size(canvas.center() + pan.clamp(-bound, bound), size)
+}
+
+#[test]
+fn zoom_can_exceed_the_canvas_without_stretching_or_panning_past_edges() {
+    let canvas = Rect::from_min_size(Pos2::ZERO, egui::vec2(640.0, 480.0));
+    let source = egui::vec2(1280.0, 720.0);
+    let fit = preview_rect(canvas, source, 0.5, egui::vec2(100.0, 80.0));
+    assert_eq!(fit.center(), canvas.center());
+    let enlarged = preview_rect(canvas, source, 2.0, egui::vec2(9999.0, 9999.0));
+    assert_eq!(enlarged.size(), fit.size() * 4.0);
+    assert_eq!(enlarged.min, canvas.min);
 }

@@ -1,0 +1,299 @@
+&File	文件	檔案
+&Edit	编辑	編輯
+&Subtitle	字幕	字幕
+&Timing	时间轴	時間軸
+&Video	视频	視訊
+&Audio	音频	音訊
+A&utomation	自动化	自動化
+&Tools	工具	工具
+&Collaboration	协作	協作
+Vie&w	视图	檢視
+&Help	帮助	說明
+Grid	字幕	字幕
+Edit	编辑	編輯
+Video	视频	視訊
+Audio	音频	音訊
+Tools	工具	工具
+Ready	就绪	就緒
+Line	行	行
+None	无	無
+Offline	离线	離線
+Collaboration	协作	協作
+# (Line)	行号	行號
+L (Layer)	图层	圖層
+Layer	图层	圖層
+L	层	層
+Start	开始	開始
+End	结束	結束
+Style	样式	樣式
+Actor	角色	角色
+Effect	效果	效果
+Left	左	左
+Right	右	右
+Vert	垂直	垂直
+Text	文本	文字
+Left Margin	左边距	左邊距
+Right Margin	右边距	右邊距
+Vert Margin	垂直边距	垂直邊距
+Visible Columns	显示列	顯示列
+Cols	列	列
+Show Times as Frames	按帧显示时间	按幀顯示時間
+Comment	注释	註釋
+Style:	样式	樣式
+Actor:	角色	角色
+Effect:	效果	效果
+L:	层	層
+Start:	开始	開始
+End:	结束	結束
+Dur:	时长	時長
+M(L/R/V):	边距	邊距
+Frames	帧	幀
+Show Original	显示原文	顯示原文
+Original:	原文	原文
+Revert	还原	還原
+Clear	清空	清空
+Clear Text	清空文本	清空文字
+Insert Original	插入原文	插入原文
+Next ↵	下一行	下一行
+AI Analyze	AI 分析	AI 分析
+Tag:	标签	標籤
+⚠ Subtitle Overflow	字幕超出范围	字幕超出範圍
+H-Zoom	水平缩放	水平縮放
+V-Zoom	垂直缩放	垂直縮放
+Volume	音量	音量
+Link	联动	聯動
+Scroll:	滚动	滾動
+Karaoke:	卡拉 OK	卡拉 OK
+Split	拆分	拆分
+Join Prev	合并到前一音节	合併到前一音節
+Apply Karaoke	应用	應用
+No video loaded	尚未打开视频	尚未開啟影片
+Open Video...	打开视频…	開啟影片…
+Use Dummy Video...	使用虚拟视频…	使用虛擬影片…
+No audio loaded	尚未打开音频	尚未開啟音訊
+Open Audio...	打开音频…	開啟音訊…
+Open 2h30m Blank	打开空白音频	開啟空白音訊
+Open 2h30m Noise	打开噪声音频	開啟噪聲音訊
+Fit	适应	適應
+Menu	菜单	選單
+Quick Actions & SGMY Tools	快捷操作与 SGMY 工具	快捷操作與 SGMY 工具
+File & Media	文件与媒体	檔案與媒體
+New Subtitles	新建字幕	新建字幕
+Open Subtitles...	打开字幕…	開啟字幕…
+Save Subtitles	保存字幕	儲存字幕
+Dummy Video...	虚拟视频…	虛擬影片…
+Export...	导出…	匯出…
+AI Assistants (SGMY)	AI 助手	AI 助手
+AI Settings	AI 设置	AI 設定
+AI Batch Translate	AI 批量翻译	AI 批次翻譯
+AI Batch Review	AI 批量审校	AI 批次審校
+AI Auto-Timing	AI 自动打轴	AI 自動打軸
+Lyrics & Subtitle Tools	歌词与字幕工具	歌詞與字幕工具
+LRC / TTML Workbench	LRC / TTML 工作台	LRC / TTML 工作臺
+Music Lyrics Scroll	音乐滚动歌词	音樂滾動歌詞
+Fix Common Errors	修复常见错误	修復常見錯誤
+Stitch Timings	缝合时间轴	縫合時間軸
+Check Style Overlaps	检查样式重叠	檢查樣式重疊
+Subtitle Text Cleanup	字幕文本清理	字幕文字清理
+Chinese S2T / T2S	简繁转换	簡繁轉換
+Paired Punctuation Check	成对标点检查	成對標點檢查
+Japanese Furigana	日语振假名	日語振假名
+Collaboration & Settings	协作与设置	協作與設定
+Host Collab Room	创建协作房间	建立協作房間
+Join Collab Room	加入协作房间	加入協作房間
+Collab Panel	协作面板	協作面板
+Control Bridge & MCP	控制桥与 MCP	控制橋與 MCP
+Style Manager	样式管理器	樣式管理器
+Language (35)	界面语言	介面語言
+Preferences	首选项	偏好設定
+General	常规	常規
+Default Styles	默认样式	預設樣式
+Interface	界面	介面
+Colors	颜色	顏色
+Hotkeys	快捷键	快捷鍵
+Backup	备份	備份
+Automation	自动化	自動化
+Advanced Audio	高级音频	高階音訊
+Advanced Video	高级视频	高階影片
+Reset Defaults	恢复默认设置	恢復預設設定
+Cancel	取消	取消
+Apply	应用	套用
+OK	确定	確定
+Filter:	筛选	篩選
+Context:	上下文	上下文
+Cmd:	命令	命令
+Key:	按键	按鍵
++ Add	添加	新增
+Style Editor	样式编辑器	樣式編輯器
+Style Name:	样式名称	樣式名稱
+Font:	字体	字型
+Size:	字号	字號
+Bold	粗体	粗體
+Italic	斜体	斜體
+Underline	下划线	下劃線
+Strikeout	删除线	刪除線
+Primary:	主要颜色	主要顏色
+Secondary:	次要颜色	次要顏色
+Outline:	描边	描邊
+Shadow:	阴影	陰影
+Alpha:	透明度	透明度
+Scale X%:	水平缩放 %	水平縮放 %
+Scale Y%:	垂直缩放 %	垂直縮放 %
+Spacing:	字间距	字間距
+Angle:	角度	角度
+Outline	描边	描邊
+Opaque Box	不透明底框	不透明底框
+Margins L/R/V:	边距（左 / 右 / 垂直）	邊距（左 / 右 / 垂直）
+Encoding:	编码	編碼
+Alignment:	对齐方式	對齊方式
+Live Preview:	实时预览	即時預覽
+Color Picker	颜色选择器	顏色選擇器
+Recent:	最近使用	最近使用
+Insert Tag into Active Line	将标签插入当前行	將標籤插入當前行
+AI Grammar & Translation Analysis	AI 语法与翻译分析	AI 語法與翻譯分析
+Analyze Active Line	分析当前行	分析當前行
+Settings...	设置…	設定…
+Source:	源语言	源語言
+Target:	目标语言	目標語言
+Domain:	领域	領域
+Film / TV	影视	影視
+Song Lyrics	歌词	歌詞
+Documentary	纪录片	紀錄片
+Output Mode:	输出模式	輸出模式
+Replace	替换	替換
+Bilingual (Trans Top)	双语（译文在上）	雙語（譯文在上）
+Bilingual (Orig Top)	双语（原文在上）	雙語（原文在上）
+Dual Track	双轨	雙軌
+Preserve ASS Tags	保留 ASS 标签	保留 ASS 標籤
+Auto-Review Pass 2	二次自动审校	二次自動審校
+Selected lines only	仅选中行	僅選中行
+Batch:	每批行数	每批行數
+Glossary / Style Notes:	术语表与风格要求	術語表與風格要求
+Apply Translations	应用译文	應用譯文
+AI Settings...	AI 设置…	AI 設定…
+Start Translation	开始翻译	開始翻譯
+Collaboration Panel	实时协作	即時協作
+Not currently in a collaboration session.	尚未加入协作房间。	尚未加入協作房間。
+Host Room...	创建房间…	建立房間…
+Join Room...	加入房间…	加入房間…
+Copy Share Link	复制分享链接	複製分享連結
+Leave	离开	離開
+Freeze Document	冻结文档	凍結文件
+Members:	成员	成員
+Chat:	聊天	聊天
+Send	发送	傳送
+LRC / TTML Lyrics Workbench	LRC / TTML 歌词工作台	LRC / TTML 歌詞工作臺
+Load from Project (LRC)	从项目载入 LRC	從專案載入 LRC
+Load from Project (TTML)	从项目载入 TTML	從專案載入 TTML
+Open File...	打开文件…	開啟檔案…
+Apply to Project	应用到项目	應用到專案
+1. Diagnostics	1. 诊断	1. 診斷
+2. Repair Syntax	2. 修复语法	2. 修復語法
+3. Word -> Line	3. 逐字转逐行	3. 逐字轉逐行
+4. Clean Genius Tags	4. 清理 Genius 标签	4. 清理 Genius 標籤
+5. Remove Blanks	5. 删除空行	5. 刪除空行
+6. Case Convert	6. 转换大小写	6. 轉換大小寫
+Scale:	缩放	縮放
+Offset(ms):	偏移（毫秒）	偏移（毫秒）
+7. Transform Times	7. 变换时间	7. 變換時間
+Split delim:	分隔符	分隔符
+8. Bilingual Split	8. 拆分双语	8. 拆分雙語
+Primary LRC / TTML:	原文 LRC / TTML	原文 LRC / TTML
+Untimed Translation Alignment:	无时间轴译文对齐	無時間軸譯文對齊
+Preserve Credits	保留署名	保留署名
+Align	对齐	對齊
+Japanese Furigana Annotation	日语振假名标注	日語振假名標註
+Position:	位置	位置
+Above	上方	上方
+Below	下方	下方
+Kana:	假名	假名
+Hiragana	平假名	平假名
+Katakana	片假名	片假名
+Size %:	字号 %	字號 %
+Outline %:	描边 %	描邊 %
+Extract Kanji Terms	提取汉字词	提取漢字詞
+Auto-fill via SudachiPy	使用 SudachiPy 自动填充	使用 SudachiPy 自動填充
+Readings (format: 漢字=かんじ or row#occ 漢字=かんじ):	读音（格式为 漢字=かんじ 或 行号#序号 漢字=かんじ）	讀音（格式為 漢字=かんじ 或 行號#序號 漢字=かんじ）
+Apply Furigana	应用振假名	應用振假名
+Music Lyrics Scroll Generator	音乐滚动歌词生成器	音樂滾動歌詞生成器
+Common	常规	常規
+Advanced	高级	高階
+Scope:	范围	範圍
+All Lines	所有行	所有行
+Selected	选中行	選中行
+Single	单语	單語
+Bilingual	双语	雙語
+Source Action:	原文处理	原文處理
+Hide as Comment	转为注释	轉為註釋
+Keep	保留	保留
+Delete	删除	刪除
+Resolution:	分辨率	解析度
+Align:	对齐	對齊
+Visible Surrounding Lines:	上下可见行数	上下可見行數
+Transition (ms):	过渡（毫秒）	過渡（毫秒）
+Clear previous generated	清除上次生成的行	清除上次生成的行
+Active Color:	当前行颜色	當前行顏色
+Inactive Color:	其他行颜色	其他行顏色
+Active Primary Font:	当前行主字体	當前行主字型
+Active Secondary Font:	当前行副字体	當前行副字型
+Layer:	图层	圖層
+Inactive Alpha:	其他行透明度	其他行透明度
+Wrap After:	换行位置	換行位置
+Generate Lyric Scroll	生成滚动歌词	生成滾動歌詞
+Check for updates on startup	启动时检查更新	啟動時檢查更新
+Save UI state (active line, scroll position) in ASS files	将界面状态（当前行和滚动位置）保存到 ASS	將介面狀態（當前行和滾動位置）儲存到 ASS
+Show main toolbar	显示主工具栏	顯示主工具欄
+Undo stack levels:	撤销步数	撤銷步數
+Recent files limit:	最近文件数量	最近檔案數量
+Default new line duration (ms):	新行默认时长（毫秒）	新行預設時長（毫秒）
+Default save charset:	默认保存编码	預設儲存編碼
+Default Script PlayResX:	脚本默认宽度 PlayResX	指令碼預設寬度 PlayResX
+Default Script PlayResY:	脚本默认高度 PlayResY	指令碼預設高度 PlayResY
+Edit box font face:	编辑框字体	編輯框字型
+Edit box font size:	编辑框字号	編輯框字號
+Enable Subtitle Overflow Highlighting	高亮显示超画幅字幕	高亮顯示超畫幅字幕
+Overflow character limit (Mode 1):	字数模式上限	字數模式上限
+Show spectrum by default	默认显示频谱	預設顯示頻譜
+Auto-commit timing changes	自动提交时间修改	自動提交時間修改
+Advance to next line on commit	提交后转到下一行	提交後轉到下一行
+Auto-scroll audio display to active line	音频自动滚动到当前行	音訊自動滾動到當前行
+Link vertical zoom and playback volume sliders	垂直缩放与播放音量联动	垂直縮放與播放音量聯動
+Default Lead-In (ms):	默认前导时间（毫秒）	預設前導時間（毫秒）
+Default Lead-Out (ms):	默认尾随时间（毫秒）	預設尾隨時間（毫秒）
+Default playback speed (%):	默认播放速度 %	預設播放速度 %
+Sync video frame to selected subtitle line	视频定位到选中字幕行	影片定位到選中字幕行
+Show overscan safe-area mask	显示过扫描安全框	顯示過掃描安全框
+Fast jump step (frames):	快速跳转帧数	快速跳轉幀數
+Subtitle Renderer Provider:	字幕渲染器	字幕渲染器
+Grid CPS Warn Threshold:	每秒字符数警告阈值	每秒字元數警告閾值
+Grid CPS Error Threshold:	每秒字符数错误阈值	每秒字元數錯誤閾值
+Simplified override tag symbol:	简化特效标签符号	簡化特效標籤符號
+Enable ASS syntax highlighting in edit box	在编辑框中高亮 ASS 语法	在編輯框中高亮 ASS 語法
+Show ASS override tag calltips	显示 ASS 标签参数提示	顯示 ASS 標籤引數提示
+Grid Standard Text	网格正文	網格正文
+Grid Selection Background	选中行背景	選中行背景
+Grid Collision Highlight	时间重叠高亮	時間重疊高亮
+Grid Comment Background	注释行背景	註釋行背景
+Audio Start Boundary	音频起点	音訊起點
+Audio End Boundary	音频终点	音訊終點
+Audio/Video Keyframe Marker	音视频关键帧标记	音影片關鍵幀標記
+Enable periodic autosave	启用定时自动保存	啟用定時自動儲存
+Autosave interval (seconds):	自动保存间隔（秒）	自動儲存間隔（秒）
+Create autobackup on open	打开时自动备份	開啟時自動備份
+Autosave directory:	自动保存目录	自動儲存目錄
+Autobackup directory:	自动备份目录	自動備份目錄
+Base automation path:	自动化根目录	自動化根目錄
+Include path:	包含目录	包含目錄
+Autoload path:	自动加载目录	自動載入目錄
+Lua debug trace level (0-5):	Lua 调试级别（0–5）	Lua 除錯級別（0–5）
+Waveform color scheme:	波形配色	波形配色
+Spectrum color scheme:	频谱配色	頻譜配色
+Spectrum FFT quality (0..5):	频谱 FFT 质量（0–5）	頻譜 FFT 質量（0–5）
+Audio cache size (MB):	音频缓存（MB）	音訊快取（MB）
+Enable Medusa timing hotkeys	启用 Medusa 打轴快捷键	啟用 Medusa 打軸快捷鍵
+Video frame LRU cache budget (MB):	视频帧缓存（MB）	影片幀快取（MB）
+Enable 16-bit HDR10/HLG CPU tonemapping	使用 CPU 进行 16 位 HDR10 / HLG 色调映射	使用 CPU 進行 16 位 HDR10 / HLG 色調對映
+Cap 4K HDR preview resolution to 1920x1080	将 4K HDR 预览限制为 1920×1080	將 4K HDR 預覽限制為 1920×1080
+Default video zoom (%):	默认视频缩放 %	預設影片縮放 %
+Pan	平移	平移
+Drag to pan, or hold the middle mouse button	拖动画面或按住鼠标中键平移	拖動畫面或按住滑鼠中鍵平移

@@ -1,9 +1,4 @@
-//! Bundled 16x16 bitmap icon cache (`IconCache`) decoded lazily from embedded upstream PNGs.
-//!
-//! Embeds key 16x16 toolbar & visual-tool icons from `assets/bitmaps/button/*_16.png` via
-//! `include_bytes!`, decodes them via `png::Decoder`, and caches `egui::TextureHandle`s for
-//! crisp rendering on the Main Toolbar, Audio Toolbar, Video Toolbar, Edit Box quick-format
-//! strip, and Visual Tools Sidebar (with graceful text fallback for unmapped commands).
+//! Upstream command artwork, with native-resolution variants for high DPI displays.
 
 use std::collections::HashMap;
 use std::io::Cursor;
@@ -11,106 +6,151 @@ use std::io::Cursor;
 use egui::load::SizedTexture;
 use egui::{ColorImage, Context, Image, Response, TextureHandle, TextureOptions, Ui, Vec2};
 
-/// Static registry mapping canonical Aegisub command names (and icon aliases) to embedded
-/// 16x16 PNG bytes.
-pub const EMBEDDED_ICONS: &[(&str, &[u8])] = &[
-    // Main Toolbar
-    ("subtitle/new", include_bytes!("../../../../assets/bitmaps/button/new_toolbutton_16.png")),
-    ("subtitle/open", include_bytes!("../../../../assets/bitmaps/button/open_toolbutton_16.png")),
-    ("subtitle/save", include_bytes!("../../../../assets/bitmaps/button/save_toolbutton_16.png")),
-    ("subtitle/save/as", include_bytes!("../../../../assets/bitmaps/button/save_as_toolbutton_16.png")),
-    ("edit/undo", include_bytes!("../../../../assets/bitmaps/button/undo_button_16.png")),
-    ("edit/redo", include_bytes!("../../../../assets/bitmaps/button/redo_button_16.png")),
-    ("edit/find_replace", include_bytes!("../../../../assets/bitmaps/button/find_button_16.png")),
-    ("video/jump", include_bytes!("../../../../assets/bitmaps/button/jumpto_button_16.png")),
-    ("video/zoom/in", include_bytes!("../../../../assets/bitmaps/button/zoom_in_button_16.png")),
-    ("video/zoom/out", include_bytes!("../../../../assets/bitmaps/button/zoom_out_button_16.png")),
-    ("video/jump/start", include_bytes!("../../../../assets/bitmaps/button/video_to_substart_16.png")),
-    ("video/jump/end", include_bytes!("../../../../assets/bitmaps/button/video_to_subend_16.png")),
-    ("time/snap/start_video", include_bytes!("../../../../assets/bitmaps/button/substart_to_video_16.png")),
-    ("time/snap/end_video", include_bytes!("../../../../assets/bitmaps/button/subend_to_video_16.png")),
-    ("subtitle/select/visible", include_bytes!("../../../../assets/bitmaps/button/select_visible_button_16.png")),
-    ("time/snap/scene", include_bytes!("../../../../assets/bitmaps/button/snap_subs_to_scene_16.png")),
-    ("time/frame/current", include_bytes!("../../../../assets/bitmaps/button/shift_to_frame_16.png")),
-    ("tool/style/manager", include_bytes!("../../../../assets/bitmaps/button/style_toolbutton_16.png")),
-    ("subtitle/properties", include_bytes!("../../../../assets/bitmaps/button/properties_toolbutton_16.png")),
-    ("subtitle/attachment", include_bytes!("../../../../assets/bitmaps/button/attach_button_16.png")),
-    ("tool/font_collector", include_bytes!("../../../../assets/bitmaps/button/font_collector_button_16.png")),
-    ("am/meta", include_bytes!("../../../../assets/bitmaps/button/automation_toolbutton_16.png")),
-    ("time/shift", include_bytes!("../../../../assets/bitmaps/button/shift_times_toolbutton_16.png")),
-    ("tool/style/assistant", include_bytes!("../../../../assets/bitmaps/button/styling_toolbutton_16.png")),
-    ("tool/translation_assistant", include_bytes!("../../../../assets/bitmaps/button/translation_toolbutton_16.png")),
-    ("tool/resampleres", include_bytes!("../../../../assets/bitmaps/button/resample_toolbutton_16.png")),
-    ("tool/time/postprocess", include_bytes!("../../../../assets/bitmaps/button/timing_processor_toolbutton_16.png")),
-    ("tool/time/kanji", include_bytes!("../../../../assets/bitmaps/button/kara_timing_copier_16.png")),
-    ("subtitle/spellcheck", include_bytes!("../../../../assets/bitmaps/button/spellcheck_toolbutton_16.png")),
-    ("tool/export", include_bytes!("../../../../assets/bitmaps/button/export_menu_16.png")),
-    ("app/options", include_bytes!("../../../../assets/bitmaps/button/options_button_16.png")),
-    ("grid/tag/cycle_hiding", include_bytes!("../../../../assets/bitmaps/button/toggle_tag_hiding_16.png")),
-    // Audio Toolbar
-    ("time/prev", include_bytes!("../../../../assets/bitmaps/button/button_prev_16.png")),
-    ("time/next", include_bytes!("../../../../assets/bitmaps/button/button_next_16.png")),
-    ("audio/play/selection", include_bytes!("../../../../assets/bitmaps/button/button_playsel_16.png")),
-    ("audio/play/line", include_bytes!("../../../../assets/bitmaps/button/button_playline_16.png")),
-    ("audio/stop", include_bytes!("../../../../assets/bitmaps/button/button_stop_16.png")),
-    ("audio/play/selection/before", include_bytes!("../../../../assets/bitmaps/button/button_playfivehbefore_16.png")),
-    ("audio/play/selection/after", include_bytes!("../../../../assets/bitmaps/button/button_playfivehafter_16.png")),
-    ("audio/play/selection/begin", include_bytes!("../../../../assets/bitmaps/button/button_playfirstfiveh_16.png")),
-    ("audio/play/selection/end", include_bytes!("../../../../assets/bitmaps/button/button_playlastfiveh_16.png")),
-    ("audio/play/to_end", include_bytes!("../../../../assets/bitmaps/button/button_playtoend_16.png")),
-    ("time/lead/in", include_bytes!("../../../../assets/bitmaps/button/button_leadin_16.png")),
-    ("time/lead/out", include_bytes!("../../../../assets/bitmaps/button/button_leadout_16.png")),
-    ("audio/commit", include_bytes!("../../../../assets/bitmaps/button/button_audio_commit_16.png")),
-    ("audio/go_to", include_bytes!("../../../../assets/bitmaps/button/button_audio_goto_16.png")),
-    ("audio/opt/autocommit", include_bytes!("../../../../assets/bitmaps/button/toggle_audio_autocommit_16.png")),
-    ("audio/opt/autonext", include_bytes!("../../../../assets/bitmaps/button/toggle_audio_nextcommit_16.png")),
-    ("audio/opt/autoscroll", include_bytes!("../../../../assets/bitmaps/button/toggle_audio_autoscroll_16.png")),
-    ("audio/opt/spectrum", include_bytes!("../../../../assets/bitmaps/button/toggle_audio_spectrum_16.png")),
-    ("audio/opt/vertical_link", include_bytes!("../../../../assets/bitmaps/button/toggle_audio_link_16.png")),
-    ("app/toggle/global_hotkeys", include_bytes!("../../../../assets/bitmaps/button/toggle_audio_medusa_16.png")),
-    ("audio/karaoke", include_bytes!("../../../../assets/bitmaps/button/kara_mode_16.png")),
-    // Video Toolbar
-    ("video/play", include_bytes!("../../../../assets/bitmaps/button/button_play_16.png")),
-    ("video/pause", include_bytes!("../../../../assets/bitmaps/button/button_pause_16.png")),
-    ("video/play/line", include_bytes!("../../../../assets/bitmaps/button/button_playline_16.png")),
-    ("video/stop", include_bytes!("../../../../assets/bitmaps/button/button_stop_16.png")),
-    ("video/opt/autoscroll", include_bytes!("../../../../assets/bitmaps/button/toggle_video_autoscroll_16.png")),
-    ("video/detach", include_bytes!("../../../../assets/bitmaps/button/detach_video_menu_16.png")),
-    // Visual Typesetting Tools Sidebar (+ 8 Vector Clip Subtools)
-    ("video/tool/cross", include_bytes!("../../../../assets/bitmaps/button/visual_standard_16.png")),
-    ("video/tool/drag", include_bytes!("../../../../assets/bitmaps/button/visual_move_16.png")),
-    ("video/tool/drag/toggle", include_bytes!("../../../../assets/bitmaps/button/visual_move_conv_move_16.png")),
-    ("video/tool/rotate/z", include_bytes!("../../../../assets/bitmaps/button/visual_rotatez_16.png")),
-    ("video/tool/rotate/xy", include_bytes!("../../../../assets/bitmaps/button/visual_rotatexy_16.png")),
-    ("video/tool/scale", include_bytes!("../../../../assets/bitmaps/button/visual_scale_16.png")),
-    ("video/tool/clip", include_bytes!("../../../../assets/bitmaps/button/visual_clip_16.png")),
-    ("video/tool/vector_clip", include_bytes!("../../../../assets/bitmaps/button/visual_vector_clip_16.png")),
-    ("video/tool/vclip/drag", include_bytes!("../../../../assets/bitmaps/button/visual_vector_clip_drag_16.png")),
-    ("video/tool/vclip/line", include_bytes!("../../../../assets/bitmaps/button/visual_vector_clip_line_16.png")),
-    ("video/tool/vclip/bicubic", include_bytes!("../../../../assets/bitmaps/button/visual_vector_clip_bicubic_16.png")),
-    ("video/tool/vclip/convert", include_bytes!("../../../../assets/bitmaps/button/visual_vector_clip_convert_16.png")),
-    ("video/tool/vclip/insert", include_bytes!("../../../../assets/bitmaps/button/visual_vector_clip_insert_16.png")),
-    ("video/tool/vclip/remove", include_bytes!("../../../../assets/bitmaps/button/visual_vector_clip_remove_16.png")),
-    ("video/tool/vclip/freehand", include_bytes!("../../../../assets/bitmaps/button/visual_vector_clip_freehand_16.png")),
-    ("video/tool/vclip/freehand_smooth", include_bytes!("../../../../assets/bitmaps/button/visual_vector_clip_freehand_smooth_16.png")),
-    // Edit Box Quick Formatting
-    ("edit/style/bold", include_bytes!("../../../../assets/bitmaps/button/button_bold_16.png")),
-    ("edit/style/italic", include_bytes!("../../../../assets/bitmaps/button/button_italics_16.png")),
-    ("edit/style/underline", include_bytes!("../../../../assets/bitmaps/button/button_underline_16.png")),
-    ("edit/style/strikeout", include_bytes!("../../../../assets/bitmaps/button/button_strikeout_16.png")),
-    ("edit/font", include_bytes!("../../../../assets/bitmaps/button/button_fontname_16.png")),
-    ("edit/color/primary", include_bytes!("../../../../assets/bitmaps/button/button_color_one_16.png")),
-    ("edit/color/secondary", include_bytes!("../../../../assets/bitmaps/button/button_color_two_16.png")),
-    ("edit/color/outline", include_bytes!("../../../../assets/bitmaps/button/button_color_three_16.png")),
-    ("edit/color/shadow", include_bytes!("../../../../assets/bitmaps/button/button_color_four_16.png")),
-];
+macro_rules! command_images {
+    ($($command:literal => $file:literal,)*) => {
+        pub const EMBEDDED_ICONS: &[(&str, &[u8])] = &[
+            $(($command, include_bytes!(concat!("../../../../assets/bitmaps/button/", $file, "_16.png"))),)*
+        ];
+        fn high_resolution(key: &str, size: u8) -> Option<&'static [u8]> {
+            match key {
+                $($command => Some(match size {
+                    20 => include_bytes!(concat!("../../../../assets/bitmaps/button/", $file, "_20.png")).as_slice(),
+                    24 => include_bytes!(concat!("../../../../assets/bitmaps/button/", $file, "_24.png")).as_slice(),
+                    _ => include_bytes!(concat!("../../../../assets/bitmaps/button/", $file, "_32.png")).as_slice(),
+                }),)*
+                _ => None,
+            }
+        }
+    };
+}
+
+command_images! {
+    "am/manager" => "automation_toolbutton",
+    "am/meta" => "automation_toolbutton",
+    "app/about" => "about_menu",
+    "app/language" => "languages_menu",
+    "app/log" => "about_menu",
+    "app/new_window" => "new_window_menu",
+    "app/options" => "options_button",
+    "app/toggle/global_hotkeys" => "toggle_audio_medusa",
+    "audio/close" => "close_audio_menu",
+    "audio/commit" => "button_audio_commit",
+    "audio/go_to" => "button_audio_goto",
+    "audio/karaoke" => "kara_mode",
+    "audio/open" => "open_audio_menu",
+    "audio/open/video" => "open_audio_from_video_menu",
+    "audio/opt/autocommit" => "toggle_audio_autocommit",
+    "audio/opt/autonext" => "toggle_audio_nextcommit",
+    "audio/opt/autoscroll" => "toggle_audio_autoscroll",
+    "audio/opt/spectrum" => "toggle_audio_spectrum",
+    "audio/opt/vertical_link" => "toggle_audio_link",
+    "audio/play/line" => "button_playline",
+    "audio/play/selection" => "button_playsel",
+    "audio/play/selection/after" => "button_playfivehafter",
+    "audio/play/selection/before" => "button_playfivehbefore",
+    "audio/play/selection/begin" => "button_playfirstfiveh",
+    "audio/play/selection/end" => "button_playlastfiveh",
+    "audio/play/to_end" => "button_playtoend",
+    "audio/stop" => "button_stop",
+    "edit/color/outline" => "button_color_three",
+    "edit/color/primary" => "button_color_one",
+    "edit/color/secondary" => "button_color_two",
+    "edit/color/shadow" => "button_color_four",
+    "edit/find_replace" => "find_button",
+    "edit/font" => "button_fontname",
+    "edit/line/copy" => "copy_button",
+    "edit/line/cut" => "cut_button",
+    "edit/line/delete" => "delete_button",
+    "edit/line/paste" => "paste_button",
+    "edit/redo" => "redo_button",
+    "edit/style/bold" => "button_bold",
+    "edit/style/italic" => "button_italics",
+    "edit/style/strikeout" => "button_strikeout",
+    "edit/style/underline" => "button_underline",
+    "edit/undo" => "undo_button",
+    "grid/line/next/create" => "button_audio_commit",
+    "grid/swap" => "arrow_sort",
+    "grid/tag/cycle_hiding" => "toggle_tag_hiding",
+    "help/bugs" => "bugtracker_button",
+    "help/contents" => "contents_button",
+    "help/irc" => "irc_button",
+    "help/video" => "about_menu",
+    "help/website" => "website_button",
+    "keyframe/close" => "close_keyframes_menu",
+    "keyframe/open" => "open_keyframes_menu",
+    "keyframe/save" => "save_keyframes_menu",
+    "subtitle/attachment" => "attach_button",
+    "subtitle/close" => "new_toolbutton",
+    "subtitle/find" => "find_button",
+    "subtitle/find/next" => "find_next_menu",
+    "subtitle/new" => "new_toolbutton",
+    "subtitle/open" => "open_toolbutton",
+    "subtitle/open/charset" => "open_with_toolbutton",
+    "subtitle/properties" => "properties_toolbutton",
+    "subtitle/save" => "save_toolbutton",
+    "subtitle/save/as" => "save_as_toolbutton",
+    "subtitle/select/visible" => "select_visible_button",
+    "subtitle/spellcheck" => "spellcheck_toolbutton",
+    "time/frame/current" => "shift_to_frame",
+    "time/lead/in" => "button_leadin",
+    "time/lead/out" => "button_leadout",
+    "time/next" => "button_next",
+    "time/prev" => "button_prev",
+    "time/shift" => "shift_times_toolbutton",
+    "time/snap/end_video" => "subend_to_video",
+    "time/snap/scene" => "snap_subs_to_scene",
+    "time/snap/start_video" => "substart_to_video",
+    "timecode/close" => "close_timecodes_menu",
+    "timecode/open" => "open_timecodes_menu",
+    "timecode/save" => "save_timecodes_menu",
+    "tool/export" => "export_menu",
+    "tool/font_collector" => "font_collector_button",
+    "tool/line/select" => "select_lines_button",
+    "tool/lyrics_scroll" => "timing_processor_toolbutton",
+    "tool/resampleres" => "resample_toolbutton",
+    "tool/style/assistant" => "styling_toolbutton",
+    "tool/style/manager" => "style_toolbutton",
+    "tool/time/fix_common_errors" => "timing_processor_toolbutton",
+    "tool/time/kanji" => "kara_timing_copier",
+    "tool/time/postprocess" => "timing_processor_toolbutton",
+    "tool/time/stitch" => "shift_times_toolbutton",
+    "tool/translation_assistant" => "translation_toolbutton",
+    "video/close" => "close_video_menu",
+    "video/detach" => "detach_video_menu",
+    "video/details" => "show_video_details_menu",
+    "video/jump" => "jumpto_button",
+    "video/jump/end" => "video_to_subend",
+    "video/jump/start" => "video_to_substart",
+    "video/open" => "open_video_menu",
+    "video/open/dummy" => "use_dummy_video_menu",
+    "video/opt/autoscroll" => "toggle_video_autoscroll",
+    "video/pause" => "button_pause",
+    "video/play" => "button_play",
+    "video/play/line" => "button_playline",
+    "video/stop" => "button_stop",
+    "video/tool/clip" => "visual_clip",
+    "video/tool/cross" => "visual_standard",
+    "video/tool/drag" => "visual_move",
+    "video/tool/drag/toggle" => "visual_move_conv_move",
+    "video/tool/rotate/xy" => "visual_rotatexy",
+    "video/tool/rotate/z" => "visual_rotatez",
+    "video/tool/scale" => "visual_scale",
+    "video/tool/vclip/bicubic" => "visual_vector_clip_bicubic",
+    "video/tool/vclip/convert" => "visual_vector_clip_convert",
+    "video/tool/vclip/drag" => "visual_vector_clip_drag",
+    "video/tool/vclip/freehand" => "visual_vector_clip_freehand",
+    "video/tool/vclip/freehand_smooth" => "visual_vector_clip_freehand_smooth",
+    "video/tool/vclip/insert" => "visual_vector_clip_insert",
+    "video/tool/vclip/line" => "visual_vector_clip_line",
+    "video/tool/vclip/remove" => "visual_vector_clip_remove",
+    "video/tool/vector_clip" => "visual_vector_clip",
+    "video/zoom/in" => "zoom_in_button",
+    "video/zoom/out" => "zoom_out_button",
+}
 
 /// Look up the static key and embedded PNG byte slice for a command or icon key.
 pub fn lookup_embedded_icon(key: &str) -> Option<(&'static str, &'static [u8])> {
-    EMBEDDED_ICONS
-        .iter()
-        .find(|&&(k, _)| k == key)
-        .copied()
+    EMBEDDED_ICONS.iter().find(|&&(k, _)| k == key).copied()
 }
 
 /// Decode a PNG byte slice into an `egui::ColorImage` (handles RGBA, RGB, Palette/Indexed,
@@ -153,7 +193,9 @@ pub fn decode_png_to_color_image(bytes: &[u8]) -> Result<ColorImage, String> {
             out
         }
         other => {
-            return Err(format!("Unsupported PNG color type after EXPAND: {other:?}"));
+            return Err(format!(
+                "Unsupported PNG color type after EXPAND: {other:?}"
+            ));
         }
     };
 
@@ -163,7 +205,7 @@ pub fn decode_png_to_color_image(bytes: &[u8]) -> Result<ColorImage, String> {
 /// Lazy GPU texture cache for embedded 16x16 bitmap icons.
 #[derive(Default)]
 pub struct IconCache {
-    textures: HashMap<&'static str, TextureHandle>,
+    textures: HashMap<(&'static str, u8), TextureHandle>,
 }
 
 impl IconCache {
@@ -193,17 +235,32 @@ impl IconCache {
 
     /// Retrieve or lazily decode & upload the `TextureHandle` for `key`.
     pub fn get_texture(&mut self, egui_ctx: &Context, key: &str) -> Option<TextureHandle> {
-        if let Some(handle) = self.textures.get(key) {
+        let (static_key, bytes) = lookup_embedded_icon(key)?;
+        let scale = egui_ctx.pixels_per_point();
+        let size = if scale <= 1.0 {
+            16
+        } else if scale <= 1.25 {
+            20
+        } else if scale <= 1.5 {
+            24
+        } else {
+            32
+        };
+        if let Some(handle) = self.textures.get(&(static_key, size)) {
             return Some(handle.clone());
         }
-        let (static_key, bytes) = lookup_embedded_icon(key)?;
+        let bytes = if size == 16 {
+            bytes
+        } else {
+            high_resolution(key, size)?
+        };
         let img = decode_png_to_color_image(bytes).ok()?;
         let handle = egui_ctx.load_texture(
             format!("aegisub_icon:{static_key}"),
             img,
             TextureOptions::LINEAR,
         );
-        self.textures.insert(static_key, handle.clone());
+        self.textures.insert((static_key, size), handle.clone());
         Some(handle)
     }
 
@@ -223,9 +280,7 @@ impl IconCache {
             let img = Image::new(SizedTexture::new(tex.id(), Vec2::new(16.0_f32, 16.0_f32)));
             ui.add_enabled(
                 enabled,
-                egui::Button::image(img)
-                    .selected(active)
-                    .min_size(min_size),
+                egui::Button::image(img).selected(active).min_size(min_size),
             )
         } else if active {
             ui.add_enabled(
@@ -238,15 +293,25 @@ impl IconCache {
         } else {
             ui.add_enabled(
                 enabled,
-                egui::Button::new(fallback_label)
-                    .small()
-                    .min_size(min_size),
+                egui::Button::new(fallback_label).small().min_size(min_size),
             )
         };
         if tooltip.is_empty() {
             resp
         } else {
             resp.on_hover_text(tooltip)
+        }
+    }
+}
+
+#[test]
+fn all_toolbar_commands_have_artwork() {
+    let bars = aegisub_commands::ToolbarConfig::load_default().unwrap();
+    for key in bars.all_command_names() {
+        assert!(lookup_embedded_icon(key).is_some(), "{key}");
+        for size in [20, 24, 32] {
+            let img = decode_png_to_color_image(high_resolution(key, size).unwrap()).unwrap();
+            assert_eq!(img.size, [size as usize; 2]);
         }
     }
 }

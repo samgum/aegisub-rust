@@ -1,37 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<vector xmlns:android="http://schemas.android.com/apk/res/android"
-    android:width="108dp"
-    android:height="108dp"
-    android:viewportWidth="108"
-    android:viewportHeight="108">
-
-    <!-- API 24-25 vector fallback launcher icon -->
-    <group>
-        <clip-path android:pathData="M24,6 H84 A18,18 0 0,1 102,24 V84 A18,18 0 0,1 84,102 H24 A18,18 0 0,1 6,84 V24 A18,18 0 0,1 24,6 Z" />
-        <path
-            android:fillColor="#0F172A"
-            android:pathData="M0,0 H108 V108 H0 Z" />
-        <path
-            android:fillColor="#1E293B"
-            android:pathData="M0,70 L108,30 L108,108 L0,108 Z" />
-        <path
-            android:fillAlpha="0.30"
-            android:fillColor="#2563EB"
-            android:pathData="M34,0 L108,0 L108,58 Z" />
-        <path
-            android:fillColor="#F8FAFC"
-            android:pathData="M54,27 L35,64 L43,64 L54,42 Z" />
-        <path
-            android:fillColor="#E2E8F0"
-            android:pathData="M54,27 L73,64 L65,64 L54,42 Z" />
-        <path
-            android:fillColor="#F97316"
-            android:pathData="M43,51.5 L65,51.5 L67.5,57 L40.5,57 Z" />
-        <path
-            android:fillColor="#38BDF8"
-            android:pathData="M31,70 H77 V74.5 H31 Z" />
-        <path
-            android:fillColor="#CBD5E1"
-            android:pathData="M39,77.5 H69 V81 H39 Z" />
-    </group>
-</vector>
+<bitmap xmlns:android="http://schemas.android.com/apk/res/android"
+    android:src="@drawable/aegisub"
+    android:gravity="fill"
+    android:filter="true" />
