@@ -103,6 +103,6 @@ pub(super) fn open(ctx: &mut AppContext, path: &Path, bridge: Bridge) -> Result<
     let provider =
         ExternalFrameVideoProvider::new(metadata, Arc::new(decoder)).map_err(|e| e.to_string())?;
     ctx.attach_video_provider(Arc::new(provider), Some(path.to_owned()));
-    ctx.set_status("Loaded Android video preview");
+    ctx.set_status(crate::ui::tr("Loaded Android video preview"));
     Ok(())
 }

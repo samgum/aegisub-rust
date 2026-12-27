@@ -1,0 +1,43 @@
+name: macOS universal packaging
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  universal:
+    name: macOS Intel tests and universal app
+    runs-on: macos-15-intel
+    timeout-minutes: 60
+    env:
+      MACOSX_DEPLOYMENT_TARGET: '11.0'
+      CARGO_PROFILE_RELEASE_LTO: 'false'
+      CARGO_PROFILE_RELEASE_CODEGEN_UNITS: 8
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-darwin,x86_64-apple-darwin
+      - uses: Swatinem/rust-cache@v2
+      - name: Run native workspace tests
+        run: cargo test --workspace --all-targets --no-fail-fast
+      - name: Build both architectures and combine Mach-O slices
+        run: |
+          cargo build --release -p aegisub-app -p aegisub-cli --target aarch64-apple-darwin --target x86_64-apple-darwin
+          mkdir -p target/release
+          for binary in aegisub-rust aegisub-cli; do
+            lipo -create target/{x86_64,aarch64}-apple-darwin/release/"$binary" -output target/release/"$binary"
+            lipo -verify_arch x86_64 arm64 target/release/"$binary"
+          done
+      - name: Package signed application and verify disk image
+        run: |
+          MAC_PACKAGE_ARCH=universal bash packaging/macos/package.sh
+          target/release/aegisub-cli --help
+      - uses: actions/upload-artifact@v4
+        with:
+          name: aegisub-rust-macos-universal
+          path: dist/*-macos-universal.dmg
+          if-no-files-found: error
+          compression-level: 0

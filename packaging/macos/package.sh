@@ -3,7 +3,7 @@
 set -euo pipefail
 version=$(sed -n 's/^version = "\([^"]*\)"$/\1/p' Cargo.toml)
 : "${version:?Missing workspace version}"
-name="Aegisub-Rust-$version-macos-arm64"
+name="Aegisub-Rust-$version-macos-${MAC_PACKAGE_ARCH:-arm64}"
 work=$(mktemp -d)
 app="$work/Aegisub-Rust.app"
 mkdir -p dist "$app/Contents/"{MacOS,Resources}

@@ -1198,6 +1198,8 @@ impl AegisubAppState {
                 }
                 self.ensure_audio_player_synced();
                 match name {
+                    "audio/open/noise" => self.ctx.set_status(tr("Noise audio loaded")),
+                    "audio/open/blank" => self.ctx.set_status(tr("Silent audio loaded")),
                     "video/play" => {
                         if self.ctx.video.is_playing()
                             && self.ctx.audio.provider().is_some()
