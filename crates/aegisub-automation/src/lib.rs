@@ -155,7 +155,7 @@ aegisub.register_macro("Run Test", "Mutates subs", run_test)
         assert_eq!(res.active_row, Some(1));
 
         let texts: Vec<&str> = file.events.iter().map(|e| e.text.as_str()).collect();
-        assert_eq!(texts, vec!["Modified 1", "Inserted", "Second line"]);
+        assert_eq!(texts, vec!["Modified 1", "Inserted", r"{\be2}Second line"]);
 
         // Extradata roundtrip check
         let extras = file.get_extradata(&file.events[0].extradata_ids);
