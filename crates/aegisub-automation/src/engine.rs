@@ -194,8 +194,7 @@ impl LuaScript {
                 mlua::StdLib::ALL_SAFE | mlua::StdLib::DEBUG,
                 mlua::LuaOptions::default(),
             )
-        }
-        .unwrap_or_else(|_| Lua::new());
+        };
         let host_slot: Arc<Mutex<Arc<dyn AutomationHost>>> =
             Arc::new(Mutex::new(Arc::new(DefaultAutomationHost::new())));
         let cancelled = Arc::new(AtomicBool::new(false));
