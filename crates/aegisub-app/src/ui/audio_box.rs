@@ -168,7 +168,10 @@ pub fn show_audio_box(
             ui.add_space(18.0);
             ui.label(RichText::new(tr("No audio loaded")).strong());
             ui.add_space(8.0);
-            ui.horizontal(|ui| {
+            ui.horizontal_wrapped(|ui| {
+                if touch_friendly {
+                    ui.spacing_mut().interact_size.y = 44.0;
+                }
                 if ui.button(tr("Open Audio...")).clicked() {
                     triggered_cmd = Some("audio/open".to_string());
                 }
@@ -203,146 +206,10 @@ pub fn show_audio_box(
         state.scroll_px = ctx.audio_scroll_offset_px.clamp(0, total_px.max(0));
     }
 
-    // Audio Toolbar (crisp 16x16 bitmap icons with text fallback)
-    ui.horizontal_wrapped(|ui| {
-        let btn_sz = if touch_friendly {
-            Vec2::new(30.0_f32, 28.0_f32)
-        } else {
-            Vec2::new(24.0_f32, 22.0_f32)
-        };
-        let audio_actions: &[(&str, &str, &str)] = &[
-            ("time/prev", "⏴", "Previous line"),
-            ("time/next", "⏵", "Next line"),
-            ("audio/play/selection", "▶ Sel", "Play current selection"),
-            ("audio/play/line", "▶ Line", "Play current line"),
-            ("audio/stop", "⏹", "Stop playback"),
-            ("audio/play/selection/before", "◀ Pre", "Play 500ms before selection"),
-            ("audio/play/selection/after", "Post ▶", "Play 500ms after selection"),
-            ("audio/play/selection/begin", "▶|", "Play first 500ms of selection"),
-            ("audio/play/selection/end", "|▶", "Play last 500ms of selection"),
-            ("audio/play/to_end", "▶▶", "Play to end of audio"),
-            ("time/lead/in", "+In", "Add Lead-In"),
-            ("time/lead/out", "+Out", "Add Lead-Out"),
-            ("audio/commit", "✓", "Commit timing changes"),
-            ("audio/go_to", "◎", "Scroll audio display to selection"),
-        ];
-        for &(cmd, fallback, tip) in audio_actions {
-            if icons
-                .icon_button(ui, cmd, fallback, tip, true, false, btn_sz)
-                .clicked()
-            {
-                triggered_cmd = Some(cmd.to_string());
-            }
-        }
-
-        ui.separator();
-        if icons
-            .icon_button(
-                ui,
-                "audio/opt/spectrum",
-                if ctx.audio_spectrum_mode { "Spec" } else { "Wave" },
-                "Toggle Spectrum / Waveform Analyzer",
-                true,
-                ctx.audio_spectrum_mode,
-                btn_sz,
-            )
-            .clicked()
-        {
-            triggered_cmd = Some("audio/opt/spectrum".to_string());
-        }
-        if icons
-            .icon_button(
-                ui,
-                "audio/karaoke",
-                "Kara",
-                "Toggle Karaoke Timing Mode",
-                true,
-                ctx.karaoke_mode,
-                btn_sz,
-            )
-            .clicked()
-        {
-            triggered_cmd = Some("audio/karaoke".to_string());
-        }
-        if icons
-            .icon_button(
-                ui,
-                "audio/opt/autocommit",
-                "AutoC",
-                "Automatically commit all timing changes",
-                true,
-                ctx.audio_autocommit,
-                btn_sz,
-            )
-            .clicked()
-        {
-            triggered_cmd = Some("audio/opt/autocommit".to_string());
-        }
-        if icons
-            .icon_button(
-                ui,
-                "audio/opt/autonext",
-                "NextC",
-                "Auto go to next line on commit",
-                true,
-                ctx.audio_autonext,
-                btn_sz,
-            )
-            .clicked()
-        {
-            triggered_cmd = Some("audio/opt/autonext".to_string());
-        }
-        if icons
-            .icon_button(
-                ui,
-                "audio/opt/autoscroll",
-                "AutoS",
-                "Auto scroll audio display to selected line",
-                true,
-                ctx.audio_autoscroll,
-                btn_sz,
-            )
-            .clicked()
-        {
-            triggered_cmd = Some("audio/opt/autoscroll".to_string());
-        }
-        if icons
-            .icon_button(
-                ui,
-                "audio/opt/vertical_link",
-                "Link",
-                "Link vertical zoom and volume sliders",
-                true,
-                ctx.audio_vertical_link,
-                btn_sz,
-            )
-            .clicked()
-        {
-            triggered_cmd = Some("audio/opt/vertical_link".to_string());
-        }
-
-        // Playback speed selector (25%..400%)
-        let cur_speed_pct = (ctx.audio.playback_speed() * 100.0).round() as i32;
-        egui::ComboBox::from_id_salt("audio_speed_combo")
-            .selected_text(format!("{cur_speed_pct}%"))
-            .width(64.0)
-            .show_ui(ui, |ui| {
-                for &pct in &PLAYBACK_SPEED_PRESETS {
-                    if ui
-                        .selectable_label(cur_speed_pct == pct as i32, format!("{pct}%"))
-                        .clicked()
-                    {
-                        ctx.set_int_option("Audio/Playback Speed", pct as i64);
-                        ctx.audio.set_playback_speed(pct as f64 / 100.0);
-                    }
-                }
-            });
-    });
-
     // Main Audio Display Canvas + Right-Side Sliders
-    let canvas_height: f32 = if touch_friendly { 148.0 } else { 126.0 };
+    let canvas_height: f32 = if touch_friendly { 190.0 } else { (ui.available_height()*0.35).clamp(116.0,205.0) };
     ui.horizontal(|ui| {
-        let canvas_w = (ui.available_width() - 120.0).max(180.0);
+        let canvas_w = (ui.available_width() - if touch_friendly {110.0} else {80.0}).max(120.0);
         let tile_w = (canvas_w.round() as usize).clamp(64, 2048);
         let tile_h = (canvas_height.round() as usize).clamp(48, 512);
 
@@ -375,6 +242,9 @@ pub fn show_audio_box(
 
         let (rect, response) =
             ui.allocate_exact_size(Vec2::new(canvas_w, canvas_height), Sense::click_and_drag());
+        if response.hovered() {
+            ui.ctx().data_mut(|d| d.insert_temp(egui::Id::new("active-hotkeys"), "Audio"));
+        }
         let painter = ui.painter_at(rect);
 
         if let Some(ref tex) = state.texture {
@@ -589,8 +459,13 @@ pub fn show_audio_box(
                 }
                 let primary = ctx.active_audio_primary_range();
                 ctx.audio.set_primary_range(primary);
-            } else if response.clicked_by(egui::PointerButton::Secondary) {
-                if !ctx.karaoke_mode {
+            } else if response.secondary_clicked() {
+                if ctx.karaoke_mode {
+                    let range = ctx.audio_karaoke_timing.on_right_click(click_ms);
+                    ctx.audio.set_primary_range(range);
+                    triggered_cmd = Some("audio/play/selection".into());
+                    state.invalidate();
+                } else {
                     let _ = ctx.audio_dialogue_timing.on_right_click(click_ms, snap_range_ms);
                     let primary = ctx.active_audio_primary_range();
                     ctx.audio.set_primary_range(primary);
@@ -612,54 +487,55 @@ pub fn show_audio_box(
             state.dragging_karaoke.clear();
         }
 
-        // Right-side Zoom & Volume controls
+        let ruler = Rect::from_min_size(rect.min, Vec2::new(rect.width(), 18.0));
+        painter.rect_filled(ruler, 0.0, Color32::from_rgb(11,24,44));
+        let step = [100,200,500,1000,2000,5000,10000,30000,60000,300000]
+            .into_iter().find(|v| *v as f64/pixel_ms >= 50.0).unwrap_or(600000);
+        let mut tick = vis_start_ms - vis_start_ms.rem_euclid(step);
+        while tick <= vis_end_ms {
+            let x = ms_to_x(tick);
+            painter.vline(x, ruler.y_range(),Stroke::new(1.0,Color32::from_rgb(80,142,220)));
+            let t = if step < 1000 { format!("{:.1}",tick as f64/1000.0) }
+                else { format!("{:02}:{:02}",tick/60000,(tick/1000)%60) };
+            painter.text(Pos2::new(x+3.0,ruler.center().y),egui::Align2::LEFT_CENTER,t,FontId::monospace(12.0),Color32::LIGHT_BLUE);
+            let Some(next) = tick.checked_add(step) else {break};
+            tick = next;
+        }
+
+        // The three vertical controls follow the stock AudioBox order.
         ui.vertical(|ui| {
-            ui.set_width(110.0);
-            ui.label(RichText::new(tr("H-Zoom")).small());
-            if ui
-                .add(
-                    egui::Slider::new(&mut state.horiz_zoom, MIN_ZOOM_LEVEL..=MAX_ZOOM_LEVEL)
-                        .show_value(false),
-                )
-                .changed()
-            {
-                state.invalidate();
-            }
-            ui.label(RichText::new(tr("V-Zoom")).small());
-            if ui
-                .add(
-                    egui::Slider::new(&mut state.vert_zoom, 0.2..=6.0)
-                        .logarithmic(true)
-                        .show_value(false),
-                )
-                .changed()
-            {
-                if ctx.audio_vertical_link {
-                    state.volume_pct = (state.vert_zoom * 100.0).clamp(0.0, 400.0);
-                    ctx.audio.set_volume(state.volume_pct as f64 / 100.0);
-                }
-                state.invalidate();
-            }
-            ui.label(RichText::new(format!("{} {:.0}%", tr("Volume"), state.volume_pct)).small());
-            if ui
-                .add(egui::Slider::new(&mut state.volume_pct, 0.0..=200.0).show_value(false))
-                .changed()
-            {
-                ctx.audio.set_volume(state.volume_pct as f64 / 100.0);
-                if ctx.audio_vertical_link {
-                    state.vert_zoom = (state.volume_pct / 100.0).clamp(0.2, 6.0);
+            ui.set_width(if touch_friendly { 102.0 } else { 74.0 });
+            ui.spacing_mut().slider_width = canvas_height - if touch_friendly {46.0} else {25.0};
+            ui.horizontal(|ui| {
+                ui.spacing_mut().interact_size.y = if touch_friendly {31.0} else {21.0};
+                if ui.add(egui::Slider::new(&mut state.horiz_zoom, MIN_ZOOM_LEVEL..=MAX_ZOOM_LEVEL).vertical().show_value(false))
+                    .on_hover_text(tr("H-Zoom")).changed() { state.invalidate(); }
+                if ui.add(egui::Slider::new(&mut state.vert_zoom, 0.2..=6.0).vertical().logarithmic(true).show_value(false))
+                    .on_hover_text(tr("V-Zoom")).changed() {
+                    if ctx.audio_vertical_link {
+                        state.volume_pct=(state.vert_zoom*100.0).clamp(0.0,200.0);
+                        ctx.audio.set_volume(state.volume_pct as f64/100.0);
+                    }
                     state.invalidate();
                 }
-            }
-            let mut vlink = ctx.audio_vertical_link;
-            if ui.checkbox(&mut vlink, tr("Link")).changed() {
-                triggered_cmd = Some("audio/opt/vertical_link".to_string());
+                if ui.add(egui::Slider::new(&mut state.volume_pct,0.0..=200.0).vertical().show_value(false))
+                    .on_hover_text(tr("Volume")).changed() {
+                    ctx.audio.set_volume(state.volume_pct as f64/100.0);
+                    if ctx.audio_vertical_link {
+                        state.vert_zoom=(state.volume_pct/100.0).clamp(0.2,6.0);
+                        state.invalidate();
+                    }
+                }
+            });
+            let mut linked=ctx.audio_vertical_link;
+            if ui.checkbox(&mut linked,tr("Link")).changed() {
+                triggered_cmd=Some("audio/opt/vertical_link".to_string());
             }
         });
     });
 
     // Horizontal timeline scrollbar
-    ui.horizontal(|ui| {
+    ui.horizontal_wrapped(|ui| {
         let max_scroll = total_px.max(1);
         ui.label(RichText::new(tr("Scroll:")).small());
         let mut s_val = state.scroll_px;
@@ -684,6 +560,144 @@ pub fn show_audio_box(
             .monospace()
             .small(),
         );
+    });
+
+    // Audio Toolbar (crisp 16x16 bitmap icons with text fallback)
+    ui.horizontal_wrapped(|ui| {
+        ui.spacing_mut().item_spacing.x = 1.0;
+        let btn_sz = if touch_friendly {
+            Vec2::splat(44.0)
+        } else {
+            Vec2::splat(22.0)
+        };
+        let audio_actions: &[(&str, &str, &str)] = &[
+            ("time/prev", "⏴", "Previous line"),
+            ("time/next", "⏵", "Next line"),
+            ("audio/play/selection", "▶ Sel", "Play current selection"),
+            ("audio/play/line", "▶ Line", "Play current line"),
+            ("audio/stop", "⏹", "Stop playback"),
+            ("audio/play/selection/before", "◀ Pre", "Play 500ms before selection"),
+            ("audio/play/selection/after", "Post ▶", "Play 500ms after selection"),
+            ("audio/play/selection/begin", "▶|", "Play first 500ms of selection"),
+            ("audio/play/selection/end", "|▶", "Play last 500ms of selection"),
+            ("audio/play/to_end", "▶▶", "Play to end of audio"),
+            ("time/lead/in", "+In", "Add Lead-In"),
+            ("time/lead/out", "+Out", "Add Lead-Out"),
+            ("audio/commit", "✓", "Commit timing changes"),
+            ("audio/go_to", "◎", "Scroll audio display to selection"),
+        ];
+        for &(cmd, fallback, tip) in audio_actions {
+            if icons
+                .icon_button(ui, cmd, fallback, tip, true, false, btn_sz)
+                .clicked()
+            {
+                triggered_cmd = Some(cmd.to_string());
+            }
+        }
+
+        ui.separator();
+        if icons
+            .icon_button(
+                ui,
+                "audio/opt/spectrum",
+                if ctx.audio_spectrum_mode { "Spec" } else { "Wave" },
+                "Toggle Spectrum / Waveform Analyzer",
+                true,
+                ctx.audio_spectrum_mode,
+                btn_sz,
+            )
+            .clicked()
+        {
+            triggered_cmd = Some("audio/opt/spectrum".to_string());
+        }
+        if icons
+            .icon_button(
+                ui,
+                "audio/karaoke",
+                "Kara",
+                "Toggle Karaoke Timing Mode",
+                true,
+                ctx.karaoke_mode,
+                btn_sz,
+            )
+            .clicked()
+        {
+            triggered_cmd = Some("audio/karaoke".to_string());
+        }
+        if icons
+            .icon_button(
+                ui,
+                "audio/opt/autocommit",
+                "AutoC",
+                "Automatically commit all timing changes",
+                true,
+                ctx.audio_autocommit,
+                btn_sz,
+            )
+            .clicked()
+        {
+            triggered_cmd = Some("audio/opt/autocommit".to_string());
+        }
+        if icons
+            .icon_button(
+                ui,
+                "audio/opt/autonext",
+                "NextC",
+                "Auto go to next line on commit",
+                true,
+                ctx.audio_autonext,
+                btn_sz,
+            )
+            .clicked()
+        {
+            triggered_cmd = Some("audio/opt/autonext".to_string());
+        }
+        if icons
+            .icon_button(
+                ui,
+                "audio/opt/autoscroll",
+                "AutoS",
+                "Auto scroll audio display to selected line",
+                true,
+                ctx.audio_autoscroll,
+                btn_sz,
+            )
+            .clicked()
+        {
+            triggered_cmd = Some("audio/opt/autoscroll".to_string());
+        }
+        if icons
+            .icon_button(
+                ui,
+                "audio/opt/vertical_link",
+                "Link",
+                "Link vertical zoom and volume sliders",
+                true,
+                ctx.audio_vertical_link,
+                btn_sz,
+            )
+            .clicked()
+        {
+            triggered_cmd = Some("audio/opt/vertical_link".to_string());
+        }
+
+        // Playback speed selector (25%..400%)
+        let cur_speed_pct = (ctx.audio.playback_speed() * 100.0).round() as i32;
+        egui::ComboBox::from_id_salt("audio_speed_combo")
+            .selected_text(format!("{cur_speed_pct}%"))
+            .width(64.0)
+            .show_ui(ui, |ui| {
+                for &pct in &PLAYBACK_SPEED_PRESETS {
+                    if ui
+                        .selectable_label(cur_speed_pct == pct as i32, format!("{pct}%"))
+                        .clicked()
+                    {
+                        ctx.set_int_option("Audio/Playback Speed", pct as i64);
+                        ctx.audio.set_playback_speed(pct as f64 / 100.0);
+                        ctx.video.set_playback_speed(pct as f64 / 100.0);
+                    }
+                }
+            });
     });
 
     // Karaoke syllable split/join bar when Karaoke Mode is enabled
@@ -713,30 +727,29 @@ pub fn show_audio_box(
                 } else {
                     text
                 };
-                if ui.selectable_label(i == cur_syl, label).clicked() {
+                let syllable = ui.selectable_label(i == cur_syl, label);
+                if syllable.clicked() || syllable.secondary_clicked() {
                     ctx.audio_karaoke_timing.set_current_syllable(i);
                     let r = ctx.active_audio_primary_range();
                     ctx.audio.set_primary_range(r);
+                    if syllable.secondary_clicked() {
+                        triggered_cmd = Some("audio/play/selection".into());
+                    }
                     state.invalidate();
                 }
             }
             ui.separator();
-            if ui.small_button(tr("Split")).clicked() {
-                let split_byte = ctx
-                    .audio_karaoke_timing
-                    .karaoke()
-                    .syllables()
-                    .get(cur_syl)
-                    .and_then(|s| {
-                        let chars: Vec<(usize, char)> = s.text.char_indices().collect();
-                        if chars.len() >= 2 {
-                            Some(chars[chars.len() / 2].0)
-                        } else {
-                            None
-                        }
-                    });
-                if let Some(bpos) = split_byte {
-                    ctx.audio_karaoke_timing.split_syllable(cur_syl, bpos);
+            let selected = ctx.audio_karaoke_timing.karaoke().syllables().get(cur_syl);
+            let characters = selected.map_or(0, |s| s.text.chars().count());
+            if characters > 1 {
+                state.split_char_idx = state.split_char_idx.clamp(1, characters - 1);
+                ui.add(egui::DragValue::new(&mut state.split_char_idx).range(1..=characters - 1))
+                    .on_hover_text(tr("Split after character"));
+            }
+            if ui.add_enabled(characters > 1, egui::Button::new(tr("Split")).small()).clicked() {
+                if let Some((offset, _)) = selected.and_then(|s| s.text.char_indices().nth(state.split_char_idx)) {
+                    ctx.audio_karaoke_timing.split_syllable(cur_syl, offset);
+                    ctx.audio.set_primary_range(ctx.active_audio_primary_range());
                     state.invalidate();
                 }
             }
@@ -745,10 +758,17 @@ pub fn show_audio_box(
                 .clicked()
             {
                 ctx.audio_karaoke_timing.join_syllable(cur_syl);
+                ctx.audio.set_primary_range(ctx.active_audio_primary_range());
                 state.invalidate();
             }
-            if ui.small_button(tr("Apply Karaoke")).clicked() {
+            let pending = ctx.audio_karaoke_timing.has_pending_changes();
+            if ui.add_enabled(pending, egui::Button::new(tr("Apply Karaoke")).small()).clicked() {
                 ctx.commit_audio_timing();
+                state.invalidate();
+            }
+            if ui.add_enabled(pending, egui::Button::new(tr("Cancel")).small()).clicked() {
+                ctx.sync_audio_timing_from_selection();
+                ctx.sync_audio_keyframes_and_video_pos();
                 state.invalidate();
             }
         });

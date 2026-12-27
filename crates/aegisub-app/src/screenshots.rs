@@ -96,7 +96,7 @@ impl Suite {
             _ => "zh_CN",
         })
         .expect("localization catalog");
-        state.ctx.audio_spectrum_mode = self.scene == 1;
+        state.ctx.audio_spectrum_mode = self.scene != 2 && self.scene != 26;
         match self.scene {
             3 => state
                 .dialogs
@@ -113,9 +113,12 @@ impl Suite {
                 state.dialogs.preferences.open_from(&state.ctx);
                 state.dialogs.preferences.page = PrefPage::ALL[i - 11];
             }
-            22 => state.execute_command("video/zoom/200"),
+            22 => {
+                state.execute_command("video/zoom/200");
+                state.ctx.video.set_pan_offset(0.0, -445.0);
+            }
             i @ 23..=27 => {
-                state.ctx.video.set_zoom(1.0);
+                state.ctx.video.fit_window();
                 state.mobile_tab = MobileTab::ALL[i - 23];
                 ctx.send_viewport_cmd(ViewportCommand::InnerSize(egui::vec2(412.0, 880.0)));
             }

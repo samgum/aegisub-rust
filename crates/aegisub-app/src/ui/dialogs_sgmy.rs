@@ -625,7 +625,7 @@ fn show_ai_settings_and_analysis(
             .open(&mut open)
             .default_size([560.0, 420.0])
             .show(egui_ctx, |ui| {
-                ui.label(RichText::new(format!("Active Line: {active_text}")).strong());
+                ui.label(RichText::new(format!("{}  {active_text}", tr("Active Line"))).strong());
                 ui.horizontal(|ui| {
                     if ui
                         .add_enabled(!st.ai_busy && !active_text.is_empty(), egui::Button::new(tr("Analyze Active Line")))
@@ -708,25 +708,25 @@ fn show_ai_translate_dialog(
             ui.horizontal(|ui| {
                 ui.label(tr("Source:"));
                 egui::ComboBox::from_id_salt("tr_src_combo")
-                    .selected_text(&st.tr_source_lang)
+                    .selected_text(tr(&st.tr_source_lang))
                     .show_ui(ui, |ui| {
                         for &l in SOURCE_LANGUAGES {
-                            ui.selectable_value(&mut st.tr_source_lang, l.to_string(), l);
+                            ui.selectable_value(&mut st.tr_source_lang, l.to_string(), tr(l));
                         }
                     });
                 ui.label(tr("Target:"));
                 egui::ComboBox::from_id_salt("tr_dst_combo")
-                    .selected_text(&st.tr_target_lang)
+                    .selected_text(tr(&st.tr_target_lang))
                     .show_ui(ui, |ui| {
                         for &l in TARGET_LANGUAGES {
-                            ui.selectable_value(&mut st.tr_target_lang, l.to_string(), l);
+                            ui.selectable_value(&mut st.tr_target_lang, l.to_string(), tr(l));
                         }
                     });
             });
             ui.horizontal(|ui| {
                 ui.label(tr("Domain:"));
                 egui::ComboBox::from_id_salt("tr_domain_combo")
-                    .selected_text(format!("{:?}", st.tr_domain))
+                    .selected_text(tr(&format!("{:?}", st.tr_domain)))
                     .show_ui(ui, |ui| {
                         ui.selectable_value(&mut st.tr_domain, TranslateDomain::FilmTv, tr("Film / TV"));
                         ui.selectable_value(&mut st.tr_domain, TranslateDomain::SongLyrics, tr("Song Lyrics"));
@@ -734,7 +734,7 @@ fn show_ai_translate_dialog(
                     });
                 ui.label(tr("Output Mode:"));
                 egui::ComboBox::from_id_salt("tr_out_combo")
-                    .selected_text(format!("{:?}", st.tr_output_mode))
+                    .selected_text(tr(&format!("{:?}", st.tr_output_mode)))
                     .show_ui(ui, |ui| {
                         ui.selectable_value(&mut st.tr_output_mode, TranslateOutputMode::Replace, tr("Replace"));
                         ui.selectable_value(&mut st.tr_output_mode, TranslateOutputMode::BilingualTransTop, tr("Bilingual (Trans Top)"));
@@ -743,7 +743,7 @@ fn show_ai_translate_dialog(
                     });
             });
             ui.horizontal_wrapped(|ui| {
-                ui.checkbox(&mut st.tr_preserve_tags, tr("ASS Tag Guard (⟦0⟧)"));
+                ui.checkbox(&mut st.tr_preserve_tags, tr("Preserve ASS Tags"));
                 ui.checkbox(&mut st.tr_auto_review, tr("Auto-Review Pass 2"));
                 ui.checkbox(&mut st.tr_selection_only, tr("Selected lines only"));
                 ui.label(tr("Batch:"));
@@ -899,10 +899,10 @@ fn show_ai_review_dialog(
             ui.horizontal(|ui| {
                 ui.label(tr("Language:"));
                 egui::ComboBox::from_id_salt("rev_lang_combo")
-                    .selected_text(&st.rev_lang)
+                    .selected_text(tr(&st.rev_lang))
                     .show_ui(ui, |ui| {
                         for &l in REVIEW_LANGUAGES {
-                            ui.selectable_value(&mut st.rev_lang, l.to_string(), l);
+                            ui.selectable_value(&mut st.rev_lang, l.to_string(), tr(l));
                         }
                     });
                 ui.checkbox(&mut st.rev_selection_only, tr("Selected only"));
@@ -1739,7 +1739,7 @@ fn show_lrc_ttml_workbench(
                     st.lrc_status = format!("Removed {n} blank line(s).");
                 }
                 egui::ComboBox::from_id_salt("lrc_case_combo")
-                    .selected_text(format!("{:?}", st.lrc_case_mode))
+                    .selected_text(tr(&format!("{:?}", st.lrc_case_mode)))
                     .width(90.0)
                     .show_ui(ui, |ui| {
                         for m in [CaseMode::Sentence, CaseMode::Title, CaseMode::Lower] {
@@ -2026,53 +2026,113 @@ fn show_chinese_dialog(
     ctx: &mut AppContext,
     st: &mut SgmyDialogsState,
 ) {
+    use aegisub_core::OptionValue;
+
+    const DIRECTION: &str = "Tool/Chinese Conversion/Direction";
+    const SELECTION: &str = "Tool/Chinese Conversion/Selection Only";
+    const STYLE_ONLY: &str = "Tool/Chinese Conversion/Style Only";
+    const STYLE: &str = "Tool/Chinese Conversion/Style";
+
     if !st.chinese_open {
+        st.chinese_status.clear();
         return;
     }
-    let mut open = st.chinese_open;
+    let mut open = true;
+    let mut cancel = false;
     let mut run = false;
-    let (s2t_n, t2s_n) = conversion_table_sizes();
-    egui::Window::new(tr("Chinese S2T / T2S Conversion"))
+    let has_selection = !ctx.selection.selected_indices.is_empty();
+    let mut style_only = ctx.options.get_bool(STYLE_ONLY).unwrap_or(false);
+    let styles = &ctx.subs.file().styles;
+    let saved = ctx.options.get_string(STYLE).unwrap_or_default();
+    let mut style = styles.iter().find(|s| s.name == saved).or_else(|| styles.first())
+        .map(|s| s.name.clone()).unwrap_or_else(|| "Default".to_owned());
+    st.chinese_cfg.direction = if ctx.options.get_int(DIRECTION).unwrap_or(0) == 1 {
+        ChineseConvertDirection::ToTraditional
+    } else {
+        ChineseConvertDirection::ToSimplified
+    };
+    st.chinese_cfg.selection_only = has_selection && ctx.options.get_bool(SELECTION).unwrap_or(false);
+
+    egui::Window::new(tr("Chinese Simplified/Traditional Conversion"))
         .open(&mut open)
         .resizable(false)
         .show(egui_ctx, |ui| {
-            ui.label(
-                RichText::new(format!(
-                    "Pure-Rust offline table ({s2t_n} S2T / {t2s_n} T2S chars + context phrases, tag-safe)"
-                ))
-                .small(),
+            if !st.chinese_status.is_empty() {
+                ui.label(&st.chinese_status);
+                cancel = ui.button(tr("OK")).clicked();
+                return;
+            }
+            ui.strong(tr("Direction"));
+            ui.radio_value(
+                &mut st.chinese_cfg.direction,
+                ChineseConvertDirection::ToSimplified,
+                tr("Convert to Simplified Chinese"),
             );
             ui.radio_value(
                 &mut st.chinese_cfg.direction,
                 ChineseConvertDirection::ToTraditional,
-                "Simplified -> Traditional (简 -> 繁)",
+                tr("Convert to Traditional Chinese"),
             );
-            ui.radio_value(
-                &mut st.chinese_cfg.direction,
-                ChineseConvertDirection::ToSimplified,
-                "Traditional -> Simplified (繁 -> 简)",
-            );
-            ui.checkbox(&mut st.chinese_cfg.selection_only, tr("Selected lines only"));
-            if ui.button(tr("Convert")).clicked() {
-                run = true;
-            }
-            if !st.chinese_status.is_empty() {
-                ui.label(&st.chinese_status);
-            }
+            ui.separator();
+            ui.strong(tr("Apply to"));
+            ui.horizontal_wrapped(|ui| {
+                ui.radio_value(&mut st.chinese_cfg.selection_only, false, tr("All rows"));
+                ui.add_enabled_ui(has_selection, |ui| {
+                    ui.radio_value(&mut st.chinese_cfg.selection_only, true, tr("Selected rows"));
+                });
+            });
+            ui.horizontal_wrapped(|ui| {
+                ui.checkbox(&mut style_only, tr("Only apply to this style"));
+                ui.add_enabled_ui(style_only, |ui| {
+                    egui::ComboBox::from_id_salt("chinese_conversion_style")
+                        .selected_text(&style)
+                        .show_ui(ui, |ui| {
+                            for item in styles {
+                                ui.selectable_value(&mut style, item.name.clone(), &item.name);
+                            }
+                        });
+                });
+            });
+            ui.separator();
+            ui.horizontal_wrapped(|ui| {
+                run = ui.button(tr("OK")).clicked();
+                cancel = ui.button(tr("Cancel")).clicked();
+                let (s2t, t2s) = conversion_table_sizes();
+                ui.weak(format!("ICU 67.1 · 简→繁 {s2t} · 繁→简 {t2s}"));
+            });
         });
+
+    st.chinese_cfg.style_filter = style_only.then(|| style.clone());
+    let direction = i64::from(st.chinese_cfg.direction == ChineseConvertDirection::ToTraditional);
+    for (key, value) in [
+        (DIRECTION, OptionValue::Int(direction)),
+        (SELECTION, OptionValue::Bool(st.chinese_cfg.selection_only)),
+        (STYLE_ONLY, OptionValue::Bool(style_only)),
+        (STYLE, OptionValue::String(style)),
+    ] {
+        if let Err(error) = ctx.options.set(key, value) {
+            tracing::warn!("Failed to update {key}: {error}");
+        }
+    }
+
     if run {
-        let sel = ctx.selection.selected_indices.clone();
-        let rep = convert_chinese_subtitles(ctx.subs.file_mut(), Some(&sel), &st.chinese_cfg);
+        let rep = convert_chinese_subtitles(
+            ctx.subs.file_mut(),
+            Some(&ctx.selection.selected_indices),
+            &st.chinese_cfg,
+        );
         if rep.changed_lines > 0 {
-            ctx.subs.commit("chinese conversion", CommitType::DIAG_TEXT, None);
+            ctx.subs.commit("convert Chinese script", CommitType::DIAG_TEXT, None);
             ctx.sync_subtitles_provider();
         }
         st.chinese_status = format!(
-            "Converted {} line(s) ({} plain blocks).",
-            rep.changed_lines, rep.plain_blocks_changed
+            "{}  {}\n{}  {}\n{}  {}",
+            tr("Checked non-comment dialogue lines"), rep.checked_lines,
+            tr("Changed lines"), rep.changed_lines,
+            tr("Changed plain text segments"), rep.plain_blocks_changed,
         );
     }
-    st.chinese_open = open;
+    st.chinese_open = open && !cancel;
 }
 
 fn show_pair_check_dialog(
@@ -2278,7 +2338,7 @@ fn show_lyric_scroll_dialog(
                 ui.horizontal(|ui| {
                     ui.label(tr("Resolution:"));
                     egui::ComboBox::from_id_salt("ls_res_combo")
-                        .selected_text(format!("{:?}", c.resolution_preset))
+                        .selected_text(tr(&format!("{:?}", c.resolution_preset)))
                         .show_ui(ui, |ui| {
                             for p in [
                                 LyricScrollResolutionPreset::ScriptPlayRes,
@@ -2342,14 +2402,14 @@ fn show_lyric_scroll_dialog(
             ui.group(|ui| {
                 ui.label(
                     RichText::new(format!(
-                        "Live Preview ({}x{}) — Active: {}",
+                        "{} ({}×{})   {}", tr("Live Preview:"),
                         preview.target_width, preview.target_height, preview.active_text
                     ))
                     .strong()
                     .small(),
                 );
                 if !preview.inactive_text.is_empty() {
-                    ui.label(RichText::new(format!("Inactive: {}", preview.inactive_text)).small());
+                    ui.label(RichText::new(format!("{}  {}", tr("Inactive"), preview.inactive_text)).small());
                 }
             });
 

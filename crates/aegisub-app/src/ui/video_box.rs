@@ -19,7 +19,6 @@ use egui::{
     TextureOptions, Ui, Vec2,
 };
 
-use crate::ui::grid::render_context_menu_entries;
 use crate::ui::icons::IconCache;
 
 /// Cached rendering state for [`show_video_box`].
@@ -324,14 +323,25 @@ pub fn paint_visual_overlays(
                 for i in 0..=segments {
                     let t = i as f32 / segments as f32;
                     let ang = a0 + (a1 - a0) * t;
-                    outer_pts.push(Pos2::new(c.x + ang.cos() * *outer_radius, c.y + ang.sin() * *outer_radius));
-                    inner_pts.push(Pos2::new(c.x + ang.cos() * *inner_radius, c.y + ang.sin() * *inner_radius));
+                    outer_pts.push(Pos2::new(
+                        c.x + ang.cos() * *outer_radius,
+                        c.y + ang.sin() * *outer_radius,
+                    ));
+                    inner_pts.push(Pos2::new(
+                        c.x + ang.cos() * *inner_radius,
+                        c.y + ang.sin() * *inner_radius,
+                    ));
                 }
                 if let Some(fc) = fill {
                     let fill_c = to_egui_color(*fc);
                     for i in 0..segments {
                         painter.add(Shape::convex_polygon(
-                            vec![outer_pts[i], outer_pts[i + 1], inner_pts[i + 1], inner_pts[i]],
+                            vec![
+                                outer_pts[i],
+                                outer_pts[i + 1],
+                                inner_pts[i + 1],
+                                inner_pts[i],
+                            ],
                             fill_c,
                             Stroke::NONE,
                         ));
@@ -474,24 +484,62 @@ pub fn show_video_box(
     }
 
     // Main area: Left visual tools toolbar + right video display & bottom controls
-    ui.horizontal(|ui| {
+    let full_height = ui.available_height();
+    ui.horizontal_top(|ui| {
+        ui.spacing_mut().item_spacing.x = 2.0;
         // Left Visual Tools Toolbar (7 tools + dynamic Vector Clip 8 subtools)
         ui.vertical(|ui| {
-            ui.set_width(if touch_friendly { 46.0 } else { 36.0 });
+            ui.set_width(if touch_friendly { 44.0 } else { 25.0 });
+            ui.spacing_mut().item_spacing.y = 1.0;
             let cur_tool = ctx.visual_tool.tool();
             let tools = [
-                (VisualToolKind::Cross, "✛", "Standard Crosshair", "video/tool/cross"),
-                (VisualToolKind::Drag, "✥", "Drag Subtitles (\\pos / \\move)", "video/tool/drag"),
-                (VisualToolKind::RotateZ, "↻", "Rotate Z (\\frz)", "video/tool/rotate/z"),
-                (VisualToolKind::RotateXY, "🌐", "Rotate XY (\\frx / \\fry)", "video/tool/rotate/xy"),
-                (VisualToolKind::Scale, "⤢", "Scale (\\fscx / \\fscy)", "video/tool/scale"),
-                (VisualToolKind::Clip, "▭", "Rectangular Clip (\\clip)", "video/tool/clip"),
-                (VisualToolKind::VectorClip, "✎", "Vector Clip (\\clip drawing)", "video/tool/vector_clip"),
+                (
+                    VisualToolKind::Cross,
+                    "✛",
+                    "Standard Crosshair",
+                    "video/tool/cross",
+                ),
+                (
+                    VisualToolKind::Drag,
+                    "✥",
+                    "Drag Subtitles (\\pos / \\move)",
+                    "video/tool/drag",
+                ),
+                (
+                    VisualToolKind::RotateZ,
+                    "↻",
+                    "Rotate Z (\\frz)",
+                    "video/tool/rotate/z",
+                ),
+                (
+                    VisualToolKind::RotateXY,
+                    "🌐",
+                    "Rotate XY (\\frx / \\fry)",
+                    "video/tool/rotate/xy",
+                ),
+                (
+                    VisualToolKind::Scale,
+                    "⤢",
+                    "Scale (\\fscx / \\fscy)",
+                    "video/tool/scale",
+                ),
+                (
+                    VisualToolKind::Clip,
+                    "▭",
+                    "Rectangular Clip (\\clip)",
+                    "video/tool/clip",
+                ),
+                (
+                    VisualToolKind::VectorClip,
+                    "✎",
+                    "Vector Clip (\\clip drawing)",
+                    "video/tool/vector_clip",
+                ),
             ];
             let btn_sz = if touch_friendly {
-                Vec2::new(40.0_f32, 32.0_f32)
+                Vec2::splat(44.0)
             } else {
-                Vec2::new(30.0_f32, 24.0_f32)
+                Vec2::new(24.0, 22.0)
             };
             for (kind, icon, tip, cmd) in tools {
                 let selected = cur_tool == kind;
@@ -527,14 +575,54 @@ pub fn show_video_box(
                 ui.separator();
                 let cur_sub = ctx.visual_tool.vector_clip_subtool();
                 let subs = [
-                    (VectorClipSubtool::Drag, "D", "Drag points", "video/tool/vclip/drag"),
-                    (VectorClipSubtool::Line, "L", "Add line segment", "video/tool/vclip/line"),
-                    (VectorClipSubtool::Bicubic, "B", "Add bicubic curve", "video/tool/vclip/bicubic"),
-                    (VectorClipSubtool::Convert, "C", "Convert line <-> bicubic", "video/tool/vclip/convert"),
-                    (VectorClipSubtool::Insert, "+", "Insert control point", "video/tool/vclip/insert"),
-                    (VectorClipSubtool::Remove, "-", "Remove control point", "video/tool/vclip/remove"),
-                    (VectorClipSubtool::Freehand, "F", "Freehand draw", "video/tool/vclip/freehand"),
-                    (VectorClipSubtool::FreehandSmooth, "S", "Freehand smooth", "video/tool/vclip/freehand_smooth"),
+                    (
+                        VectorClipSubtool::Drag,
+                        "D",
+                        "Drag points",
+                        "video/tool/vclip/drag",
+                    ),
+                    (
+                        VectorClipSubtool::Line,
+                        "L",
+                        "Add line segment",
+                        "video/tool/vclip/line",
+                    ),
+                    (
+                        VectorClipSubtool::Bicubic,
+                        "B",
+                        "Add bicubic curve",
+                        "video/tool/vclip/bicubic",
+                    ),
+                    (
+                        VectorClipSubtool::Convert,
+                        "C",
+                        "Convert line <-> bicubic",
+                        "video/tool/vclip/convert",
+                    ),
+                    (
+                        VectorClipSubtool::Insert,
+                        "+",
+                        "Insert control point",
+                        "video/tool/vclip/insert",
+                    ),
+                    (
+                        VectorClipSubtool::Remove,
+                        "-",
+                        "Remove control point",
+                        "video/tool/vclip/remove",
+                    ),
+                    (
+                        VectorClipSubtool::Freehand,
+                        "F",
+                        "Freehand draw",
+                        "video/tool/vclip/freehand",
+                    ),
+                    (
+                        VectorClipSubtool::FreehandSmooth,
+                        "S",
+                        "Freehand smooth",
+                        "video/tool/vclip/freehand_smooth",
+                    ),
                 ];
                 for (sub, lbl, tip, cmd) in subs {
                     let sel = cur_sub == sub;
@@ -565,13 +653,19 @@ pub fn show_video_box(
                 state.texture = None;
                 state.synced_frame = -1;
                 let repaint = ui.ctx().clone();
-                provider.set_frame_callback(Some(std::sync::Arc::new(move |_, _| repaint.request_repaint())));
+                provider.set_frame_callback(Some(std::sync::Arc::new(move |_, _| {
+                    repaint.request_repaint()
+                })));
             }
             let ready = provider.latest_frame().filter(|(n, _)| {
-                *n == frame_n || (ctx.video.is_playing() && *n <= frame_n && *n >= state.last_frame_n)
+                *n == frame_n
+                    || (ctx.video.is_playing() && *n <= frame_n && *n >= state.last_frame_n)
             });
             if let Some((decoded_n, source)) = ready {
-                if state.texture.is_none() || state.last_frame_n != decoded_n || state.last_commit_id != commit_id {
+                if state.texture.is_none()
+                    || state.last_frame_n != decoded_n
+                    || state.last_commit_id != commit_id
+                {
                     let pts = ctx.video.time_at_frame(decoded_n, TimeMode::Exact);
                     let mut frame: VideoFrame = (*source).clone();
                     ctx.subs_provider.render(&mut frame, pts as f64 / 1000.0);
@@ -579,7 +673,11 @@ pub fn show_video_box(
                     if let Some(tex) = state.texture.as_mut() {
                         tex.set(img, TextureOptions::LINEAR);
                     } else {
-                        state.texture = Some(ui.ctx().load_texture("aegisub_video_frame", img, TextureOptions::LINEAR));
+                        state.texture = Some(ui.ctx().load_texture(
+                            "aegisub_video_frame",
+                            img,
+                            TextureOptions::LINEAR,
+                        ));
                     }
                     state.last_frame_n = decoded_n;
                     state.last_commit_id = commit_id;
@@ -591,38 +689,60 @@ pub fn show_video_box(
 
             // Compute fitted display rect respecting zoom & aspect ratio
             let avail = ui.available_size();
-            let controls_reserve = if touch_friendly { 160.0 } else if avail.x < 560.0 { 102.0 } else { 68.0 };
-            let canvas_h = (avail.y - controls_reserve).max(120.0);
+            let controls_reserve = if touch_friendly {
+                178.0
+            } else if avail.x < 470.0 {
+                85.0
+            } else {
+                56.0
+            };
+            let canvas_h = (full_height - controls_reserve).max(120.0);
+            let canvas_h = if touch_friendly {
+                canvas_h.min(avail.x * 1.1)
+            } else {
+                canvas_h
+            };
             let canvas_w = avail.x.max(160.0);
             let (canvas_rect, response) =
                 ui.allocate_exact_size(Vec2::new(canvas_w, canvas_h), Sense::click_and_drag());
 
+            if response.hovered() {
+                ui.ctx()
+                    .data_mut(|d| d.insert_temp(egui::Id::new("active-hotkeys"), "Video"));
+            }
             let painter = ui.painter_at(canvas_rect);
             painter.rect_filled(canvas_rect, 0.0, Color32::from_rgb(16, 18, 22));
 
             let ar = ctx.video.aspect_ratio_value().clamp(0.5, 5.0) as f32;
-            let native_h = ctx.video.display_resolution().1.max(1) as f32 / ui.ctx().pixels_per_point();
+            let native_h =
+                ctx.video.display_resolution().1.max(1) as f32 / ui.ctx().pixels_per_point();
             let native_size = egui::vec2(native_h * ar, native_h);
-            let fit = (canvas_rect.width()/native_size.x).min(canvas_rect.height()/native_size.y);
+            let fit =
+                (canvas_rect.width() / native_size.x).min(canvas_rect.height() / native_size.y);
             ctx.video.update_fit_zoom(f64::from(fit));
             let old_zoom = ctx.video.zoom() as f32;
             let (px, py) = ctx.video.pan_offset();
             let mut pan = egui::vec2(px, py);
             if let Some(pointer) = response.hover_pos() {
-                let (scroll, pinch) = ui.input(|i| (i.raw_scroll_delta.y, i.multi_touch().map(|m| m.zoom_delta)));
+                let (scroll, pinch) =
+                    ui.input(|i| (i.raw_scroll_delta.y, i.multi_touch().map(|m| m.zoom_delta)));
                 if scroll != 0.0 || pinch.is_some() {
-                    let ratio = pinch.unwrap_or_else(|| (scroll/300.0).clamp(-0.5,0.5).exp());
-                    ctx.video.set_zoom(f64::from(old_zoom*ratio));
+                    let ratio = pinch.unwrap_or_else(|| (scroll / 300.0).clamp(-0.5, 0.5).exp());
+                    ctx.video.set_zoom(f64::from(old_zoom * ratio));
                     let anchor = pointer - canvas_rect.center();
-                    pan = anchor + (pan-anchor)*(ctx.video.zoom() as f32 / old_zoom);
+                    pan = anchor + (pan - anchor) * (ctx.video.zoom() as f32 / old_zoom);
                 }
             }
-            let panning = state.pan_mode || ui.input(|i| i.pointer.middle_down() || i.multi_touch().is_some());
+            let panning = state.pan_mode
+                || ui.input(|i| i.pointer.middle_down() || i.multi_touch().is_some());
             if response.dragged_by(egui::PointerButton::Middle)
-                || (state.pan_mode && response.dragged_by(egui::PointerButton::Primary)) {
+                || (state.pan_mode && response.dragged_by(egui::PointerButton::Primary))
+            {
                 pan += response.drag_delta();
             }
-            if panning && response.hovered() { ui.ctx().set_cursor_icon(egui::CursorIcon::Grab); }
+            if panning && response.hovered() {
+                ui.ctx().set_cursor_icon(egui::CursorIcon::Grab);
+            }
             let video_rect = preview_rect(canvas_rect, native_size, ctx.video.zoom() as f32, pan);
             let offset = video_rect.center() - canvas_rect.center();
             ctx.video.set_pan_offset(offset.x, offset.y);
@@ -670,7 +790,8 @@ pub fn show_video_box(
                 Vector2D::new(sw_f, sh_f),
             );
 
-            if state.synced_frame != frame_n || state.last_synced_commit != commit_id
+            if state.synced_frame != frame_n
+                || state.last_synced_commit != commit_id
                 || state.last_synced_active != ctx.selection.active_line_idx
             {
                 let active_idx = ctx.selection.active_line_idx;
@@ -680,9 +801,8 @@ pub fn show_video_box(
                     let visible = !ev.comment && ev.start.ms() <= time_ms && time_ms < ev.end.ms();
                     if is_act || visible {
                         let is_sel = ctx.selection.is_selected(i);
-                        vis_lines.push(extract_visual_line_state(
-                            i, ev, is_sel, is_act, sw_f, sh_f,
-                        ));
+                        vis_lines
+                            .push(extract_visual_line_state(i, ev, is_sel, is_act, sw_f, sh_f));
                     }
                 }
                 ctx.visual_tool.set_lines(vis_lines, time_ms);
@@ -757,20 +877,26 @@ pub fn show_video_box(
 
             // Right-click `video_context` menu
             response.context_menu(|ui| {
-                if let Some(entries) = menus.get("video_context") {
-                    render_context_menu_entries(ui, entries, ctx, registry, &mut triggered_cmd);
-                }
+                crate::app::render_menu_by_name(
+                    ui,
+                    "video_context",
+                    menus,
+                    ctx,
+                    registry,
+                    &mut triggered_cmd,
+                );
             });
 
             // Bottom VideoSlider with magenta keyframe ticks
-            ui.add_space(4.0);
-            let slider_h = if touch_friendly { 26.0 } else { 18.0 };
+            ui.add_space(1.0);
+            let slider_h = if touch_friendly { 32.0 } else { 15.0 };
             let (slider_rect, slider_resp) = ui.allocate_exact_size(
                 Vec2::new(ui.available_width().max(120.0), slider_h),
                 Sense::click_and_drag(),
             );
             let sp = ui.painter_at(slider_rect);
-            sp.rect_filled(slider_rect, 3.0, Color32::from_rgb(36, 40, 48));
+            sp.rect_filled(slider_rect, 1.0, Color32::from_gray(228));
+            sp.rect_stroke(slider_rect, 1.0, Stroke::new(1.0, Color32::from_gray(172)));
 
             let denom = (frame_count - 1).max(1) as f32;
             // Draw magenta keyframe ticks
@@ -797,9 +923,7 @@ pub fn show_video_box(
                 Color32::from_rgb(95, 190, 255),
             );
 
-            if (slider_resp.clicked() || slider_resp.dragged())
-                && slider_rect.width() > 0.0
-            {
+            if (slider_resp.clicked() || slider_resp.dragged()) && slider_rect.width() > 0.0 {
                 if let Some(p) = slider_resp.interact_pointer_pos() {
                     let frac = ((p.x - slider_rect.left()) / slider_rect.width()).clamp(0.0, 1.0);
                     let target = (frac * denom).round() as i32;
@@ -812,10 +936,13 @@ pub fn show_video_box(
 
             // Playback controls + time/frame readout + zoom selector
             ui.horizontal_wrapped(|ui| {
+                if touch_friendly {
+                    ui.spacing_mut().interact_size.y = 42.0;
+                }
                 let vbtn_sz = if touch_friendly {
-                    Vec2::new(30.0_f32, 28.0_f32)
+                    Vec2::splat(44.0)
                 } else {
-                    Vec2::new(24.0_f32, 22.0_f32)
+                    Vec2::splat(22.0)
                 };
                 let play_key = if ctx.video.is_playing() {
                     "video/pause"
@@ -910,31 +1037,57 @@ pub fn show_video_box(
                     triggered_cmd = Some("video/detach".to_string());
                 }
 
+                if touch_friendly {
+                    ui.end_row();
+                }
                 let time_str = Time::new(time_ms).ass_formatted(true);
                 ui.label(
-                    RichText::new(format!("{time_str}  [{frame_n}/{frame_count}]"))
+                    RichText::new(format!("{time_str}  ·  {frame_n}"))
                         .monospace()
                         .small(),
                 );
 
+                if !touch_friendly && ui.available_width() >= 320.0 {
+                    if let Some(line) = ctx.active_line() {
+                        ui.monospace(format!(
+                            "{:+} ms  {:+} ms",
+                            time_ms - line.start.ms(),
+                            time_ms - line.end.ms()
+                        ));
+                    }
+                }
+                if touch_friendly {
+                    ui.end_row();
+                }
                 // Zoom selector
                 let cur_zoom_pct = (ctx.video.zoom() * 100.0).round() as i32;
                 egui::ComboBox::from_id_salt("video_zoom_combo")
                     .selected_text(format!("{cur_zoom_pct}%"))
                     .width(64.0)
                     .show_ui(ui, |ui| {
-                        if ui.selectable_label(ctx.video.is_fitting(), tr("Fit")).clicked() { ctx.video.fit_window(); }
+                        if ui
+                            .selectable_label(ctx.video.is_fitting(), tr("Fit"))
+                            .clicked()
+                        {
+                            ctx.video.fit_window();
+                        }
                         for pct in [5, 10, 25, 50, 75, 100, 150, 200, 300, 400, 600, 800] {
                             if ui
-                                .selectable_label(!ctx.video.is_fitting() && cur_zoom_pct == pct, format!("{pct}%"))
+                                .selectable_label(
+                                    !ctx.video.is_fitting() && cur_zoom_pct == pct,
+                                    format!("{pct}%"),
+                                )
                                 .clicked()
                             {
                                 ctx.video.set_zoom(pct as f64 / 100.0);
                             }
                         }
                     });
-                if ui.button(tr("Fit")).clicked() { ctx.video.fit_window(); }
-                ui.toggle_value(&mut state.pan_mode, tr("Pan")).on_hover_text(tr("Drag to pan, or hold the middle mouse button"));
+                if ui.button(tr("Fit")).clicked() {
+                    ctx.video.fit_window();
+                }
+                ui.toggle_value(&mut state.pan_mode, tr("Pan"))
+                    .on_hover_text(tr("Drag to pan, or hold the middle mouse button"));
             });
         });
     });
@@ -966,7 +1119,9 @@ fn frame_image(frame: &VideoFrame) -> ColorImage {
     if frame.flipped || frame.pitch != size[0] * 4 || frame.data.len() != frame.pitch * size[1] {
         return ColorImage::from_rgba_unmultiplied(size, &frame.to_rgba());
     }
-    let pixels = frame.data.chunks_exact(4)
+    let pixels = frame
+        .data
+        .chunks_exact(4)
         .map(|p| Color32::from_rgba_unmultiplied(p[2], p[1], p[0], p[3]))
         .collect();
     ColorImage { size, pixels }

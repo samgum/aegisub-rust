@@ -371,6 +371,7 @@ pub fn show_edit_box(
             state.edit_style_requested = Some(style.clone());
         }
 
+        if touch_friendly { ui.end_row(); }
         ui.label(tr("Actor:"));
         if ui
             .add(egui::TextEdit::singleline(&mut actor).desired_width(90.0))
@@ -458,6 +459,7 @@ pub fn show_edit_box(
             }
         }
 
+        if touch_friendly { ui.end_row(); }
         ui.label(tr("Dur:"));
         let dur_resp = ui.add(egui::TextEdit::singleline(&mut state.dur_buf).font(egui::TextStyle::Monospace).desired_width(92.0));
         if dur_resp.lost_focus() {
@@ -481,6 +483,7 @@ pub fn show_edit_box(
             }
         }
 
+        if touch_friendly { ui.end_row(); }
         ui.label(tr("M(L/R/V):"));
         for m in &mut margin {
             if ui
@@ -500,8 +503,8 @@ pub fn show_edit_box(
 
     // Row 3: Quick format buttons + Show Original + AI Grammar Analysis
     ui.horizontal_wrapped(|ui| {
-        let btn_h = if touch_friendly { 28.0_f32 } else { 22.0_f32 };
-        let btn_sz = egui::vec2(26.0_f32, btn_h);
+        let btn_h = if touch_friendly { 44.0_f32 } else { 22.0_f32 };
+        let btn_sz = egui::vec2(if touch_friendly {44.0} else {22.0}, btn_h);
         let quick_buttons: &[(&str, &str, &str)] = &[
             ("edit/style/bold", "B", "Bold (\\b)"),
             ("edit/style/italic", "I", "Italic (\\i)"),
@@ -522,7 +525,7 @@ pub fn show_edit_box(
             }
         }
         if ui
-            .button(tr("Next ↵"))
+            .button(tr("Next line"))
             .on_hover_text(tr("Commit and go to next line"))
             .clicked()
         {
@@ -580,7 +583,8 @@ pub fn show_edit_box(
     let output = egui::TextEdit::multiline(&mut text)
         .id_salt("subs_text_edit_ctrl")
         .desired_width(f32::INFINITY)
-        .desired_rows(if touch_friendly { 4 } else { 3 })
+        .desired_rows(if touch_friendly { 6 } else { 3 })
+        .min_size(egui::vec2(60.0, (ui.available_height()-28.0).clamp(58.0, if touch_friendly { 185.0 } else { 310.0 })))
         .layouter(&mut layouter)
         .show(ui);
 

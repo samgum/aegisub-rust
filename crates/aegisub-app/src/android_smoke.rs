@@ -25,6 +25,7 @@ enum Phase {
 thread_local! {
     static PHASE: RefCell<Phase> = RefCell::new(Phase::Start);
     static REPORTED_EDITOR: Cell<bool> = const { Cell::new(false) };
+    static REPORTED_FOCUS: Cell<bool> = const { Cell::new(false) };
 }
 
 fn report(text: &str) {
@@ -44,6 +45,9 @@ fn report(text: &str) {
 }
 
 pub(crate) fn editor(response: &egui::Response) {
+    if response.has_focus() && !REPORTED_FOCUS.with(|seen| seen.replace(true)) {
+        report("FOCUSED");
+    }
     if REPORTED_EDITOR.with(|seen| seen.replace(true)) {
         return;
     }

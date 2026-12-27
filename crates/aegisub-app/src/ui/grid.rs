@@ -10,11 +10,9 @@ use crate::ui::tr;
 use std::collections::BTreeSet;
 
 use aegisub_ass::AssDialogue;
-use aegisub_commands::{AppContext, CommandFlags, CommandRegistry, MenuConfig, MenuEntry, TagHideMode};
+use aegisub_commands::{AppContext, CommandRegistry, MenuConfig, TagHideMode};
 use aegisub_core::{character_count, IgnoreFlags, TimeMode};
 use egui::{Align, Color32, FontId, Layout, Rect, RichText, Sense, Stroke, Ui, Vec2};
-
-use crate::ui::strip_mnemonic;
 
 /// Visibility toggles for the 12 columns of [`BaseGrid`].
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -120,7 +118,7 @@ pub fn row_background_color(
                 Color32::from_rgb(36, 62, 96)
             }
         } else if is_active {
-            Color32::from_rgb(196, 224, 252)
+            Color32::from_rgb(204, 255, 240)
         } else {
             Color32::from_rgb(212, 232, 250)
         }
@@ -140,7 +138,7 @@ pub fn row_background_color(
         if dark_mode {
             Color32::from_rgb(34, 62, 52)
         } else {
-            Color32::from_rgb(218, 244, 226)
+            Color32::from_rgb(255, 253, 233)
         }
     } else if collides_with_active {
         if dark_mode {
@@ -157,7 +155,7 @@ pub fn row_background_color(
     } else if dark_mode {
         Color32::from_rgb(28, 30, 34)
     } else {
-        Color32::from_rgb(252, 252, 252)
+        Color32::from_rgb(255, 255, 255)
     }
 }
 
@@ -210,17 +208,23 @@ pub fn show_subtitle_grid(
         .to_string();
 
     let total_rows = ctx.subs.file().events.len();
-    let row_height = if touch_friendly { 62.0 } else { 23.0 };
+    let row_height = if touch_friendly { 62.0 } else { 21.0 };
     let header_height = if touch_friendly { 28.0 } else { 22.0 };
 
     // The rasterizer works at storage resolution, before the DAR/zoom transforms.
-    let mut overflow_budget = usize::from(!ctx.video.is_playing() && !ui.ctx().wants_keyboard_input());
+    let mut overflow_budget =
+        usize::from(!ctx.video.is_playing() && !ui.ctx().wants_keyboard_input());
     let initial_budget = overflow_budget;
-    let video_resolution = ctx.video.async_provider()
+    let video_resolution = ctx
+        .video
+        .async_provider()
         .map(|video| (video.provider().width(), video.provider().height()))
         .unwrap_or_default();
     let video_time_ms = if ctx.video.is_loaded() {
-        Some(ctx.video.time_at_frame(ctx.video.frame_n(), TimeMode::Exact))
+        Some(
+            ctx.video
+                .time_at_frame(ctx.video.frame_n(), TimeMode::Exact),
+        )
     } else {
         None
     };
@@ -244,100 +248,113 @@ pub fn show_subtitle_grid(
     if touch_friendly {
         ui.horizontal(|ui| {
             ui.strong(tr("Text"));
-            ui.label(format!("{} / {total_rows}", active_idx.map_or(0, |i| i + 1)));
+            ui.label(format!(
+                "{} / {total_rows}",
+                active_idx.map_or(0, |i| i + 1)
+            ));
             ui.checkbox(&mut state.show_by_frame, tr("Frames"));
         });
     } else {
-    let header_resp = ui.horizontal(|ui| {
-        ui.set_min_height(header_height);
-        ui.spacing_mut().item_spacing.x = 4.0;
-        let hdr_color = if dark_mode {
-            Color32::from_rgb(190, 198, 212)
-        } else {
-            Color32::from_rgb(50, 56, 68)
-        };
-        let hdr = |ui: &mut Ui, label: &str, width: f32| {
-            ui.add_sized(
-                Vec2::new(width, header_height),
-                egui::Label::new(RichText::new(tr(label)).strong().small().color(hdr_color))
-                    .truncate(),
-            );
-        };
+        let header = ui.painter().add(egui::Shape::Noop);
+        let header_resp = ui.horizontal(|ui| {
+            ui.set_min_height(header_height);
+            ui.spacing_mut().item_spacing.x = 4.0;
+            let hdr_color = if dark_mode {
+                Color32::from_rgb(190, 198, 212)
+            } else {
+                Color32::from_rgb(50, 56, 68)
+            };
+            let hdr = |ui: &mut Ui, label: &str, width: f32| {
+                ui.add_sized(
+                    Vec2::new(width, header_height),
+                    egui::Label::new(RichText::new(tr(label)).strong().small().color(hdr_color))
+                        .truncate(),
+                );
+            };
 
-        if state.columns.line_num {
-            hdr(ui, "#", w_num);
-        }
-        if state.columns.layer {
-            hdr(ui, "L", w_layer);
-        }
-        if state.columns.start {
-            hdr(ui, "Start", w_time);
-        }
-        if state.columns.end {
-            hdr(ui, "End", w_time);
-        }
-        if state.columns.cps {
-            hdr(ui, "CPS", w_cps);
-        }
-        if state.columns.style {
-            hdr(ui, "Style", w_style);
-        }
-        if state.columns.actor {
-            hdr(ui, "Actor", w_actor);
-        }
-        if state.columns.effect {
-            hdr(ui, "Effect", w_effect);
-        }
-        if state.columns.margin_l {
-            hdr(ui, "Left", w_margin);
-        }
-        if state.columns.margin_r {
-            hdr(ui, "Right", w_margin);
-        }
-        if state.columns.margin_v {
-            hdr(ui, "Vert", w_margin);
-        }
-        if state.columns.text {
-            ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
-                ui.label(RichText::new(tr("Text")).strong().small().color(hdr_color));
-                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                    ui.menu_button(tr("Cols"), |ui| {
-                        ui.checkbox(&mut state.columns.line_num, tr("# (Line)"));
-                        ui.checkbox(&mut state.columns.layer, tr("L (Layer)"));
-                        ui.checkbox(&mut state.columns.start, tr("Start"));
-                        ui.checkbox(&mut state.columns.end, tr("End"));
-                        ui.checkbox(&mut state.columns.cps, tr("CPS"));
-                        ui.checkbox(&mut state.columns.style, tr("Style"));
-                        ui.checkbox(&mut state.columns.actor, tr("Actor"));
-                        ui.checkbox(&mut state.columns.effect, tr("Effect"));
-                        ui.checkbox(&mut state.columns.margin_l, tr("Left Margin"));
-                        ui.checkbox(&mut state.columns.margin_r, tr("Right Margin"));
-                        ui.checkbox(&mut state.columns.margin_v, tr("Vert Margin"));
-                        ui.separator();
-                        ui.checkbox(&mut state.show_by_frame, tr("Show Times as Frames"));
+            if state.columns.line_num {
+                hdr(ui, "#", w_num);
+            }
+            if state.columns.layer {
+                hdr(ui, "L", w_layer);
+            }
+            if state.columns.start {
+                hdr(ui, "Start", w_time);
+            }
+            if state.columns.end {
+                hdr(ui, "End", w_time);
+            }
+            if state.columns.cps {
+                hdr(ui, "CPS", w_cps);
+            }
+            if state.columns.style {
+                hdr(ui, "Style", w_style);
+            }
+            if state.columns.actor {
+                hdr(ui, "Actor", w_actor);
+            }
+            if state.columns.effect {
+                hdr(ui, "Effect", w_effect);
+            }
+            if state.columns.margin_l {
+                hdr(ui, "Left", w_margin);
+            }
+            if state.columns.margin_r {
+                hdr(ui, "Right", w_margin);
+            }
+            if state.columns.margin_v {
+                hdr(ui, "Vert", w_margin);
+            }
+            if state.columns.text {
+                ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
+                    ui.label(RichText::new(tr("Text")).strong().small().color(hdr_color));
+                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                        ui.menu_button(tr("Cols"), |ui| {
+                            ui.checkbox(&mut state.columns.line_num, tr("# (Line)"));
+                            ui.checkbox(&mut state.columns.layer, tr("L (Layer)"));
+                            ui.checkbox(&mut state.columns.start, tr("Start"));
+                            ui.checkbox(&mut state.columns.end, tr("End"));
+                            ui.checkbox(&mut state.columns.cps, tr("CPS"));
+                            ui.checkbox(&mut state.columns.style, tr("Style"));
+                            ui.checkbox(&mut state.columns.actor, tr("Actor"));
+                            ui.checkbox(&mut state.columns.effect, tr("Effect"));
+                            ui.checkbox(&mut state.columns.margin_l, tr("Left Margin"));
+                            ui.checkbox(&mut state.columns.margin_r, tr("Right Margin"));
+                            ui.checkbox(&mut state.columns.margin_v, tr("Vert Margin"));
+                            ui.separator();
+                            ui.checkbox(&mut state.show_by_frame, tr("Show Times as Frames"));
+                        });
                     });
                 });
-            });
+            }
+        });
+
+        if !dark_mode {
+            ui.painter().set(
+                header,
+                egui::Shape::rect_filled(
+                    header_resp.response.rect,
+                    0.0,
+                    Color32::from_rgb(170, 209, 231),
+                ),
+            );
         }
-    });
-
-    header_resp.response.context_menu(|ui| {
-        ui.label(RichText::new(tr("Visible Columns")).strong());
-        ui.checkbox(&mut state.columns.line_num, "#");
-        ui.checkbox(&mut state.columns.layer, tr("Layer"));
-        ui.checkbox(&mut state.columns.start, tr("Start"));
-        ui.checkbox(&mut state.columns.end, tr("End"));
-        ui.checkbox(&mut state.columns.cps, tr("CPS"));
-        ui.checkbox(&mut state.columns.style, tr("Style"));
-        ui.checkbox(&mut state.columns.actor, tr("Actor"));
-        ui.checkbox(&mut state.columns.effect, tr("Effect"));
-        ui.checkbox(&mut state.columns.margin_l, tr("Left"));
-        ui.checkbox(&mut state.columns.margin_r, tr("Right"));
-        ui.checkbox(&mut state.columns.margin_v, tr("Vert"));
-    });
-
+        header_resp.response.context_menu(|ui| {
+            ui.label(RichText::new(tr("Visible Columns")).strong());
+            ui.checkbox(&mut state.columns.line_num, "#");
+            ui.checkbox(&mut state.columns.layer, tr("Layer"));
+            ui.checkbox(&mut state.columns.start, tr("Start"));
+            ui.checkbox(&mut state.columns.end, tr("End"));
+            ui.checkbox(&mut state.columns.cps, tr("CPS"));
+            ui.checkbox(&mut state.columns.style, tr("Style"));
+            ui.checkbox(&mut state.columns.actor, tr("Actor"));
+            ui.checkbox(&mut state.columns.effect, tr("Effect"));
+            ui.checkbox(&mut state.columns.margin_l, tr("Left"));
+            ui.checkbox(&mut state.columns.margin_r, tr("Right"));
+            ui.checkbox(&mut state.columns.margin_v, tr("Vert"));
+        });
     }
-    ui.separator();
+    ui.spacing_mut().item_spacing.y = if touch_friendly { 3.0 } else { 0.0 };
 
     let mut clicked_row: Option<(usize, bool, bool)> = None;
     let available_width = (ui.available_width() - 12.0).max(100.0);
@@ -389,20 +406,24 @@ pub fn show_subtitle_grid(
 
                 let is_selected = ctx.selection.is_selected(row_idx);
                 let is_active = active_idx == Some(row_idx);
-                let in_frame = video_time_ms.is_some_and(|t| {
-                    !line.comment && line.start.ms() <= t && t < line.end.ms()
-                });
+                let in_frame = video_time_ms
+                    .is_some_and(|t| !line.comment && line.start.ms() <= t && t < line.end.ms());
                 let collides = !is_active
                     && active_bounds.is_some_and(|(as_ms, ae_ms)| {
-                        !line.comment
-                            && line.start.ms() < ae_ms
-                            && as_ms < line.end.ms()
+                        !line.comment && line.start.ms() < ae_ms && as_ms < line.end.ms()
                     });
                 let is_locked = ctx.collab_locked_lines.contains(&row_idx);
 
-                let is_overflow = ctx.overflow_checker.check_visible_line(
-                    ctx.subs.file(), line, video_resolution, &ctx.subs_provider, &mut overflow_budget,
-                ).overflows;
+                let is_overflow = ctx
+                    .overflow_checker
+                    .check_visible_line(
+                        ctx.subs.file(),
+                        line,
+                        video_resolution,
+                        &ctx.subs_provider,
+                        &mut overflow_budget,
+                    )
+                    .overflows;
 
                 let bg = row_background_color(
                     is_selected,
@@ -415,10 +436,8 @@ pub fn show_subtitle_grid(
                     dark_mode,
                 );
 
-                let (rect, response) = ui.allocate_exact_size(
-                    Vec2::new(available_width, row_height),
-                    Sense::click(),
-                );
+                let (rect, response) =
+                    ui.allocate_exact_size(Vec2::new(available_width, row_height), Sense::click());
 
                 let painter = ui.painter();
                 painter.rect_filled(rect, 0.0, bg);
@@ -427,7 +446,7 @@ pub fn show_subtitle_grid(
                 let sep_color = if dark_mode {
                     Color32::from_gray(46)
                 } else {
-                    Color32::from_gray(225)
+                    Color32::from_gray(189)
                 };
                 painter.line_segment(
                     [rect.left_bottom(), rect.right_bottom()],
@@ -439,11 +458,20 @@ pub fn show_subtitle_grid(
                     painter.rect_stroke(
                         rect.shrink(0.5_f32),
                         0.0_f32,
-                        Stroke::new(1.5_f32, Color32::from_rgb(90, 175, 255)),
+                        Stroke::new(
+                            1.0,
+                            if dark_mode {
+                                Color32::LIGHT_BLUE
+                            } else {
+                                Color32::from_rgb(238, 60, 205)
+                            },
+                        ),
                     );
                 }
 
-                let text_color = if line.comment {
+                let text_color = if collides && !dark_mode {
+                    Color32::from_rgb(195, 20, 24)
+                } else if line.comment {
                     if dark_mode {
                         Color32::from_rgb(175, 165, 210)
                     } else {
@@ -472,6 +500,10 @@ pub fn show_subtitle_grid(
                     if let Some(cbg) = cell_bg {
                         painter.rect_filled(cell_rect.shrink(1.0), 2.0, cbg);
                     }
+                    if !touch_friendly && *x > rect.left() + 4.0 {
+                        let left = *x - 2.0;
+                        painter.vline(left, rect.y_range(), Stroke::new(1.0, sep_color));
+                    }
                     let clipped = painter.with_clip_rect(cell_rect);
                     clipped.text(
                         egui::pos2(*x + 2.0, cy),
@@ -485,113 +517,178 @@ pub fn show_subtitle_grid(
 
                 if touch_friendly {
                     let times = if state.show_by_frame && ctx.video.is_loaded() {
-                        format!("{} – {}", ctx.video.frame_at_time(line.start.ms(),TimeMode::Start),
-                            ctx.video.frame_at_time(line.end.ms(),TimeMode::End))
+                        format!(
+                            "{} – {}",
+                            ctx.video.frame_at_time(line.start.ms(), TimeMode::Start),
+                            ctx.video.frame_at_time(line.end.ms(), TimeMode::End)
+                        )
                     } else {
-                        format!("{} – {}", line.start.ass_formatted(false), line.end.ass_formatted(false))
+                        format!(
+                            "{} – {}",
+                            line.start.ass_formatted(false),
+                            line.end.ass_formatted(false)
+                        )
                     };
                     let p = painter.with_clip_rect(rect.shrink(3.0));
-                    let top = rect.left_top()+egui::vec2(7.0,7.0);
-                    p.text(top,egui::Align2::LEFT_TOP,format!("{}   {times}   {}",row_idx+1,line.style),font,text_color);
-                    p.text(top+egui::vec2(0.0,23.0),egui::Align2::LEFT_TOP,format_grid_text(&line.text,TagHideMode::Hide,&hide_char).replace("\\N", "  "),prop_font,text_color);
-                } else {
-                if state.columns.line_num {
-                    let prefix = if is_locked { "🔒" } else { "" };
-                    let num_str = format!("{prefix}{}", row_idx + 1);
-                    draw_cell(painter, &mut x, w_num, &num_str, font.clone(), text_color, None);
-                }
-                if state.columns.layer {
-                    let s = line.layer.to_string();
-                    draw_cell(painter, &mut x, w_layer, &s, font.clone(), text_color, None);
-                }
-                if state.columns.start {
-                    let s = if state.show_by_frame && ctx.video.is_loaded() {
-                        ctx.video
-                            .frame_at_time(line.start.ms(), TimeMode::Start)
-                            .to_string()
-                    } else {
-                        line.start.ass_formatted(false)
-                    };
-                    draw_cell(painter, &mut x, w_time, &s, font.clone(), text_color, None);
-                }
-                if state.columns.end {
-                    let s = if state.show_by_frame && ctx.video.is_loaded() {
-                        ctx.video
-                            .frame_at_time(line.end.ms(), TimeMode::End)
-                            .to_string()
-                    } else {
-                        line.end.ass_formatted(false)
-                    };
-                    draw_cell(painter, &mut x, w_time, &s, font.clone(), text_color, None);
-                }
-                if state.columns.cps {
-                    let cps = compute_cps(line);
-                    let cps_str = if cps > 0.0 {
-                        format!("{cps:.0}")
-                    } else {
-                        String::new()
-                    };
-                    let heat = cps_heat_color(cps, warn_cps, err_cps);
-                    draw_cell(painter, &mut x, w_cps, &cps_str, font.clone(), text_color, heat);
-                }
-                if state.columns.style {
-                    draw_cell(
-                        painter,
-                        &mut x,
-                        w_style,
-                        &line.style,
-                        prop_font.clone(),
+                    let top = rect.left_top() + egui::vec2(7.0, 7.0);
+                    p.text(
+                        top,
+                        egui::Align2::LEFT_TOP,
+                        format!("{}   {times}   {}", row_idx + 1, line.style),
+                        font,
                         text_color,
-                        None,
                     );
-                }
-                if state.columns.actor {
-                    draw_cell(
-                        painter,
-                        &mut x,
-                        w_actor,
-                        &line.actor,
-                        prop_font.clone(),
-                        text_color,
-                        None,
-                    );
-                }
-                if state.columns.effect {
-                    draw_cell(
-                        painter,
-                        &mut x,
-                        w_effect,
-                        &line.effect,
-                        prop_font.clone(),
-                        text_color,
-                        None,
-                    );
-                }
-                if state.columns.margin_l {
-                    let s = line.margin[0].to_string();
-                    draw_cell(painter, &mut x, w_margin, &s, font.clone(), text_color, None);
-                }
-                if state.columns.margin_r {
-                    let s = line.margin[1].to_string();
-                    draw_cell(painter, &mut x, w_margin, &s, font.clone(), text_color, None);
-                }
-                if state.columns.margin_v {
-                    let s = line.margin[2].to_string();
-                    draw_cell(painter, &mut x, w_margin, &s, font.clone(), text_color, None);
-                }
-                if state.columns.text {
-                    let display_text = format_grid_text(&line.text, ctx.tag_hide_mode, &hide_char);
-                    draw_cell(
-                        painter,
-                        &mut x,
-                        text_col_w,
-                        &display_text,
+                    p.text(
+                        top + egui::vec2(0.0, 23.0),
+                        egui::Align2::LEFT_TOP,
+                        format_grid_text(&line.text, TagHideMode::Hide, &hide_char)
+                            .replace("\\N", "  "),
                         prop_font,
                         text_color,
-                        None,
                     );
+                } else {
+                    if state.columns.line_num {
+                        let prefix = if is_locked { "🔒" } else { "" };
+                        let num_str = format!("{prefix}{}", row_idx + 1);
+                        draw_cell(
+                            painter,
+                            &mut x,
+                            w_num,
+                            &num_str,
+                            font.clone(),
+                            text_color,
+                            None,
+                        );
+                    }
+                    if state.columns.layer {
+                        let s = line.layer.to_string();
+                        draw_cell(painter, &mut x, w_layer, &s, font.clone(), text_color, None);
+                    }
+                    if state.columns.start {
+                        let s = if state.show_by_frame && ctx.video.is_loaded() {
+                            ctx.video
+                                .frame_at_time(line.start.ms(), TimeMode::Start)
+                                .to_string()
+                        } else {
+                            line.start.ass_formatted(false)
+                        };
+                        draw_cell(painter, &mut x, w_time, &s, font.clone(), text_color, None);
+                    }
+                    if state.columns.end {
+                        let s = if state.show_by_frame && ctx.video.is_loaded() {
+                            ctx.video
+                                .frame_at_time(line.end.ms(), TimeMode::End)
+                                .to_string()
+                        } else {
+                            line.end.ass_formatted(false)
+                        };
+                        draw_cell(painter, &mut x, w_time, &s, font.clone(), text_color, None);
+                    }
+                    if state.columns.cps {
+                        let cps = compute_cps(line);
+                        let cps_str = if cps > 0.0 {
+                            format!("{cps:.0}")
+                        } else {
+                            String::new()
+                        };
+                        let heat = cps_heat_color(cps, warn_cps, err_cps);
+                        draw_cell(
+                            painter,
+                            &mut x,
+                            w_cps,
+                            &cps_str,
+                            font.clone(),
+                            text_color,
+                            heat,
+                        );
+                    }
+                    if state.columns.style {
+                        draw_cell(
+                            painter,
+                            &mut x,
+                            w_style,
+                            &line.style,
+                            prop_font.clone(),
+                            text_color,
+                            None,
+                        );
+                    }
+                    if state.columns.actor {
+                        draw_cell(
+                            painter,
+                            &mut x,
+                            w_actor,
+                            &line.actor,
+                            prop_font.clone(),
+                            text_color,
+                            None,
+                        );
+                    }
+                    if state.columns.effect {
+                        draw_cell(
+                            painter,
+                            &mut x,
+                            w_effect,
+                            &line.effect,
+                            prop_font.clone(),
+                            text_color,
+                            None,
+                        );
+                    }
+                    if state.columns.margin_l {
+                        let s = line.margin[0].to_string();
+                        draw_cell(
+                            painter,
+                            &mut x,
+                            w_margin,
+                            &s,
+                            font.clone(),
+                            text_color,
+                            None,
+                        );
+                    }
+                    if state.columns.margin_r {
+                        let s = line.margin[1].to_string();
+                        draw_cell(
+                            painter,
+                            &mut x,
+                            w_margin,
+                            &s,
+                            font.clone(),
+                            text_color,
+                            None,
+                        );
+                    }
+                    if state.columns.margin_v {
+                        let s = line.margin[2].to_string();
+                        draw_cell(
+                            painter,
+                            &mut x,
+                            w_margin,
+                            &s,
+                            font.clone(),
+                            text_color,
+                            None,
+                        );
+                    }
+                    if state.columns.text {
+                        let display_text =
+                            format_grid_text(&line.text, ctx.tag_hide_mode, &hide_char);
+                        draw_cell(
+                            painter,
+                            &mut x,
+                            text_col_w,
+                            &display_text,
+                            prop_font,
+                            text_color,
+                            None,
+                        );
+                    }
                 }
-
+                if response.hovered() {
+                    ui.ctx().data_mut(|d| {
+                        d.insert_temp(egui::Id::new("active-hotkeys"), "Subtitle Grid")
+                    });
                 }
                 if response.clicked() {
                     let mods = ui.ctx().input(|i| i.modifiers);
@@ -607,8 +704,15 @@ pub fn show_subtitle_grid(
                         ctx.refresh_original_text();
                         ctx.sync_audio_timing_from_selection();
                     }
-                    if let Some(entries) = menus.get("grid_context") {
-                        render_context_menu_entries(ui, entries, ctx, registry, &mut triggered_cmd);
+                    if menus.get("grid_context").is_some() {
+                        crate::app::render_menu_by_name(
+                            ui,
+                            "grid_context",
+                            menus,
+                            ctx,
+                            registry,
+                            &mut triggered_cmd,
+                        );
                     }
                 });
             }
@@ -662,52 +766,4 @@ pub fn show_subtitle_grid(
     }
 
     triggered_cmd
-}
-
-/// Render a list of [`MenuEntry`] items inside an `egui` context menu.
-pub fn render_context_menu_entries(
-    ui: &mut Ui,
-    entries: &[MenuEntry],
-    ctx: &AppContext,
-    registry: &CommandRegistry,
-    triggered_cmd: &mut Option<String>,
-) {
-    for entry in entries {
-        match entry {
-            MenuEntry::Separator => {
-                ui.separator();
-            }
-            MenuEntry::Command { command, text, .. } => {
-                if let Some(cmd) = registry.get(command) {
-                    let enabled = !cmd.flags().contains(CommandFlags::VALIDATE) || cmd.validate(ctx);
-                    let raw_label = text
-                        .clone()
-                        .unwrap_or_else(|| cmd.menu_name(ctx));
-                    let label = strip_mnemonic(&tr(&raw_label));
-                    let active = (cmd.flags().contains(CommandFlags::TOGGLE)
-                        || cmd.flags().contains(CommandFlags::RADIO))
-                        && cmd.is_active(ctx);
-                    let display = if active {
-                        format!("✓ {label}")
-                    } else {
-                        label
-                    };
-                    if ui
-                        .add_enabled(enabled, egui::Button::new(display))
-                        .clicked()
-                    {
-                        *triggered_cmd = Some(command.clone());
-                        ui.close_menu();
-                    }
-                }
-            }
-            MenuEntry::Submenu { submenu, text, .. } => {
-                let label = strip_mnemonic(&tr(text));
-                ui.menu_button(label, |ui| {
-                    ui.label(format!("Submenu: {submenu}"));
-                });
-            }
-            MenuEntry::Recent(_) | MenuEntry::Automation { .. } => {}
-        }
-    }
 }

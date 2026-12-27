@@ -1,7 +1,11 @@
 package org.sgmy.aegisub
 
 import android.content.Intent
+import android.os.Build
 import android.os.Bundle
+import android.view.View
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
 import com.google.androidgamesdk.GameActivity
 import com.google.androidgamesdk.gametextinput.State as TextState
 import java.util.concurrent.ConcurrentLinkedQueue
@@ -25,6 +29,21 @@ class MainActivity : GameActivity() {
         documents = SafDocumentHelper(this) { events.add(it) }
         audio = AudioTrackBridge(this)
         super.onCreate(savedInstanceState)
+        if (Build.VERSION.SDK_INT >= 35) {
+            // Target SDK 35 draws edge-to-edge. Inset the parent so the native
+            // surface, touch coordinates and IME all use the same visible area.
+            val root = requireNotNull(findViewById<View>(contentViewId))
+            ViewCompat.setOnApplyWindowInsetsListener(root) { view, insets ->
+                val safe = insets.getInsets(
+                    WindowInsetsCompat.Type.systemBars() or
+                        WindowInsetsCompat.Type.displayCutout() or
+                        WindowInsetsCompat.Type.ime()
+                )
+                view.setPadding(safe.left, safe.top, safe.right, safe.bottom)
+                insets
+            }
+            ViewCompat.requestApplyInsets(root)
+        }
         if (savedInstanceState == null) receive(intent)
     }
 
@@ -64,6 +83,8 @@ class MainActivity : GameActivity() {
 
     // Invoked via JNI on the Rust event loop thread.
     fun consumeEvent(): String? = events.poll()
+    fun deviceLanguage(): String = resources.configuration.locales[0].toLanguageTag()
+    fun audioCacheDirectory(): String = cacheDir.absolutePath
     fun openDocument(media: Boolean) = documents.open(media)
     fun createDocument(name: String) = documents.create(name)
     fun hasDestination(path: String) = documents.hasDestination(path)

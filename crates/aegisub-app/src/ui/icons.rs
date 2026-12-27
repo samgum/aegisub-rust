@@ -280,7 +280,7 @@ impl IconCache {
             let img = Image::new(SizedTexture::new(tex.id(), Vec2::new(16.0_f32, 16.0_f32)));
             ui.add_enabled(
                 enabled,
-                egui::Button::image(img).selected(active).min_size(min_size),
+                egui::Button::image(img).frame(active).selected(active).min_size(min_size),
             )
         } else if active {
             ui.add_enabled(
@@ -299,7 +299,7 @@ impl IconCache {
         if tooltip.is_empty() {
             resp
         } else {
-            resp.on_hover_text(tooltip)
+            resp.on_hover_text(super::tr(tooltip))
         }
     }
 }

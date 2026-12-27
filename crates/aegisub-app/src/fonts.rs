@@ -54,11 +54,9 @@ fn system_face(lang: &str, faces: &[FontInfo]) -> Option<FontData> {
             if font.glyph_id('中').0 == 0 {
                 continue;
             }
-            let em = font.units_per_em().unwrap_or(1000.0);
-            let scale = (0.90 * font.height_unscaled() / em).clamp(1.0, 1.32);
+
             let mut data = FontData::from_owned(bytes);
             data.index = face.index;
-            data.tweak.scale = scale;
             return Some(data);
         }
     }
@@ -72,8 +70,7 @@ fn definitions(system: Option<FontData>) -> FontDefinitions {
         fonts.font_data.insert("platform-cjk".into(), data);
         fallback.push("platform-cjk".to_owned());
     }
-    let mut noto = FontData::from_static(BUNDLED_CJK_FONT);
-    noto.tweak.scale = 1.29;
+    let noto = FontData::from_static(BUNDLED_CJK_FONT);
     fonts.font_data.insert("noto-cjk".into(), noto);
     fallback.push("noto-cjk".to_owned());
     for family in [FontFamily::Proportional, FontFamily::Monospace] {
@@ -96,18 +93,36 @@ pub fn install_cjk_fallback_fonts(ctx: &egui::Context) {
     let _ = &mut lister;
     let system = system_face(&aegisub_i18n::current_language(), &lister.list_fonts());
     ctx.set_fonts(definitions(system));
+    // Classic SGMY light palette. Keep the panels flat and the icons at native contrast.
+    ctx.set_theme(egui::ThemePreference::Light);
     ctx.style_mut(|style| {
+        use egui::{Color32, Rounding, Stroke};
+        style.visuals = egui::Visuals::light();
+        style.visuals.panel_fill = Color32::from_gray(240);
+        style.visuals.window_fill = Color32::from_gray(246);
+        style.visuals.extreme_bg_color = Color32::WHITE;
+        style.visuals.override_text_color = Some(Color32::from_rgb(17, 24, 31));
+        style.visuals.selection.bg_fill = Color32::from_rgb(163, 215, 250);
+        style.visuals.selection.stroke = Stroke::new(1.0, Color32::from_rgb(0, 89, 150));
+        style.visuals.widgets.inactive.weak_bg_fill = Color32::from_gray(251);
+        style.visuals.widgets.inactive.bg_stroke = Stroke::new(1.0, Color32::from_gray(184));
+        style.visuals.widgets.hovered.weak_bg_fill = Color32::from_rgb(217, 235, 251);
+        style.visuals.widgets.inactive.rounding = Rounding::same(2.0);
+        style.visuals.window_rounding = Rounding::same(4.0);
+        style.spacing.button_padding = egui::vec2(4.0, 2.0);
+        style.spacing.window_margin = egui::Margin::same(12.0);
+        style.spacing.menu_margin = egui::Margin::same(4.0);
         for (kind, font) in [
-            (TextStyle::Small, FontId::proportional(13.5)),
-            (TextStyle::Body, FontId::proportional(15.5)),
-            (TextStyle::Button, FontId::proportional(15.5)),
-            (TextStyle::Monospace, FontId::monospace(14.5)),
-            (TextStyle::Heading, FontId::proportional(20.0)),
+            (TextStyle::Small, FontId::proportional(13.0)),
+            (TextStyle::Body, FontId::proportional(14.0)),
+            (TextStyle::Button, FontId::proportional(14.0)),
+            (TextStyle::Monospace, FontId::monospace(13.5)),
+            (TextStyle::Heading, FontId::proportional(17.0)),
         ] {
             style.text_styles.insert(kind, font);
         }
-        style.spacing.item_spacing = egui::vec2(5.0, 4.0);
-        style.spacing.interact_size.y = 23.0;
+        style.spacing.item_spacing = egui::vec2(4.0, 3.0);
+        style.spacing.interact_size.y = 22.0;
     });
 }
 

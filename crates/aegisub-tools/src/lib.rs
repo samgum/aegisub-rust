@@ -5,7 +5,7 @@
 //! - [`stitch`]: Stitch Timings (ms & frame-boundary snapping + 50-entry JSON history)
 //! - [`overlap`]: Check Style Overlaps (exact, same-start, same-end, crossing + first 8 pairs)
 //! - [`cleanup`]: Subtitle Text Cleanup (plain-block CJK punctuation & spaces) & Check Paired Punctuation
-//! - [`chinese`]: Pure-Rust offline Simplified <-> Traditional Chinese conversion (1,300+ chars + phrases)
+//! - [`chinese`]: Pure-Rust offline Simplified <-> Traditional Chinese conversion (ICU 67.1 rules)
 //! - [`furigana`]: Japanese Furigana Annotation (`{sgmy-furigana}` ruby layout, persistence, optional SudachiPy)
 //! - [`lyric_scroll`]: Music Lyrics Scroll Generator (cubic-out `\move` transitions, bilingual matching, preview)
 //! - [`lrc_workbench`]: LRC / TTML Workbench utilities (diagnostics, repair, translation aligner, linear transform, split, cleanup, case)

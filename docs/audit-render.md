@@ -17,6 +17,6 @@
 
 ## 验收边界
 
-- 本地只检查源码、字体文件元数据、语法与差异。编译与 Rust 回归测试由 GitHub Actions 执行。`f8e32a9` 的 [Linux 和 Windows 测试步骤](https://github.com/samgum/aegisub-rust/actions/runs/52185288419)覆盖了无系统字体字形测试、卡拉 OK 扫色和超画幅模式切换。后续预览、性能与特效改动须以包含该改动的 CI 结果为准。
+- 本地只检查源码、字体文件元数据、语法与差异。编译与 Rust 回归测试由 GitHub Actions 执行。`f8e32a9` 的 [Linux 和 Windows 测试步骤](https://github.com/samgum/aegisub-rust/actions/runs/52185288419)覆盖了无系统字体字形测试、卡拉 OK 扫色和超画幅模式切换。在 [1ecfe49 的 Linux 作业](https://github.com/samgum/aegisub-rust/actions/runs/52186223875)中逐项查到 10 个相关测试均通过，包括样式预览、时间区间缓存、同层避让、透视、滤镜、分轴描边和样条。该作业其后的社区自动化检查失败，整次 CI 未通过。
 - 本轮未得到 libass 与纯 Rust 对同一脚本逐帧逐像素的误差报告。复杂文字连写、双向排版、字体特性、竖排、极端透视与多种特效组合仍需实测。内嵌字体不涵盖所有 Unicode 字符，字体回退测试只证明指定样本。
 - 极端滤镜参数有执行上限，单行多个不同模糊半径仍共用最强滤镜。按活动字幕区间缓存不等于已经测量出固定帧率，长片解码、硬件和显示上传仍需单独压测。

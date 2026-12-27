@@ -116,7 +116,10 @@ fn opt_int(
     let mut val = opts.get_int(key).unwrap_or(default);
     ui.horizontal(|ui| {
         ui.label(tr(label));
-        if ui.add(egui::DragValue::new(&mut val).range(range)).changed() {
+        if ui
+            .add(egui::DragValue::new(&mut val).range(range))
+            .changed()
+        {
             opts.insert(key, OptionValue::Int(val));
         }
     });
@@ -225,37 +228,57 @@ pub fn show_preferences_window(
 
     egui::Window::new(tr("Preferences"))
         .open(&mut open)
-        .default_size([740.0, 520.0])
+        .default_size([780.0, 500.0])
+        .default_pos(egui_ctx.screen_rect().center() - egui::vec2(390.0, 250.0))
         .resizable(true)
         .show(egui_ctx, |ui| {
-            ui.horizontal(|ui| {
-                // Left navigation treebook
-                ui.vertical(|ui| {
-                    ui.set_width(155.0);
-                    ScrollArea::vertical()
-                        .id_salt("pref_tree_scroll")
-                        .show(ui, |ui| {
-                            for page in PrefPage::ALL {
-                                ui.selectable_value(&mut state.page, page, tr(page.title()));
-                            }
+            let body_h = (egui_ctx.screen_rect().height() - 165.0).clamp(175.0, 445.0);
+            if ui.available_width() < 570.0 {
+                egui::ComboBox::from_id_salt("preferences_page")
+                    .selected_text(tr(state.page.title()))
+                    .show_ui(ui, |ui| {
+                        for page in PrefPage::ALL {
+                            ui.selectable_value(&mut state.page, page, tr(page.title()));
+                        }
+                    });
+                ScrollArea::both()
+                    .max_height(body_h)
+                    .auto_shrink([false, false])
+                    .id_salt(("pref_body", state.page))
+                    .show(ui, |ui| show_pref_page(ui, state, registry));
+            } else {
+                ui.allocate_ui_with_layout(
+                    egui::vec2(ui.available_width(), body_h),
+                    egui::Layout::left_to_right(egui::Align::Min),
+                    |ui| {
+                        ui.vertical(|ui| {
+                            ui.set_width(156.0);
+                            ui.set_height(body_h);
+                            ScrollArea::vertical()
+                                .id_salt("pref_tree_scroll")
+                                .show(ui, |ui| {
+                                    for page in PrefPage::ALL {
+                                        ui.selectable_value(
+                                            &mut state.page,
+                                            page,
+                                            tr(page.title()),
+                                        );
+                                    }
+                                });
                         });
-                });
-
-                ui.separator();
-
-                // Right page editor
-                ui.vertical(|ui| {
-                    ui.heading(tr(state.page.title()));
-                    ui.separator();
-                    ScrollArea::vertical()
-                        .id_salt("pref_body_scroll")
-                        .max_height(390.0)
-                        .show(ui, |ui| {
-                            show_pref_page(ui, state, registry);
+                        ui.separator();
+                        ui.vertical(|ui| {
+                            ui.set_height(body_h);
+                            ui.heading(tr(state.page.title()));
+                            ui.separator();
+                            ScrollArea::vertical()
+                                .id_salt(("pref_body", state.page))
+                                .auto_shrink([false, false])
+                                .show(ui, |ui| show_pref_page(ui, state, registry));
                         });
-                });
-            });
-
+                    },
+                );
+            }
             ui.separator();
             ui.horizontal(|ui| {
                 if ui.button(tr("Reset Defaults")).clicked() {
@@ -308,13 +331,7 @@ fn show_pref_page(ui: &mut Ui, state: &mut PreferencesState, registry: &CommandR
                 ui,
                 "Save UI state (active line, scroll position) in ASS files",
             );
-            opt_bool(
-                opts,
-                "App/Show Toolbar",
-                true,
-                ui,
-                "Show main toolbar",
-            );
+            opt_bool(opts, "App/Show Toolbar", true, ui, "Show main toolbar");
             opt_int(
                 opts,
                 "Limits/Undo Levels",
@@ -332,7 +349,13 @@ fn show_pref_page(ui: &mut Ui, state: &mut PreferencesState, registry: &CommandR
                 ui,
                 "Default new line duration (ms):",
             );
-            opt_string(opts, "App/Save Charset", "UTF-8", ui, "Default save charset:");
+            opt_string(
+                opts,
+                "App/Save Charset",
+                "UTF-8",
+                ui,
+                "Default save charset:",
+            );
         }
         PrefPage::DefaultStyles => {
             opt_int(
@@ -384,7 +407,13 @@ fn show_pref_page(ui: &mut Ui, state: &mut PreferencesState, registry: &CommandR
         }
         PrefPage::Audio => {
             opt_bool(opts, "Audio/Spectrum", true, ui, "Show spectrum by default");
-            opt_bool(opts, "Audio/Auto/Commit", false, ui, "Auto-commit timing changes");
+            opt_bool(
+                opts,
+                "Audio/Auto/Commit",
+                false,
+                ui,
+                "Auto-commit timing changes",
+            );
             opt_bool(
                 opts,
                 "Audio/Next Line on Commit",
@@ -576,14 +605,14 @@ fn show_pref_page(ui: &mut Ui, state: &mut PreferencesState, registry: &CommandR
                             "Video",
                             "Subtitle Grid",
                             "Subtitle Edit Box",
+                            "Translation Assistant",
+                            "Styling Assistant",
                         ] {
                             ui.selectable_value(&mut state.new_hk_context, c.to_string(), c);
                         }
                     });
                 ui.label(tr("Cmd:"));
-                ui.add(
-                    egui::TextEdit::singleline(&mut state.new_hk_command).desired_width(145.0),
-                );
+                ui.add(egui::TextEdit::singleline(&mut state.new_hk_command).desired_width(145.0));
                 ui.label(tr("Key:"));
                 ui.add(egui::TextEdit::singleline(&mut state.new_hk_key).desired_width(85.0));
                 if ui.button(tr("+ Add")).clicked()
@@ -605,7 +634,10 @@ fn show_pref_page(ui: &mut Ui, state: &mut PreferencesState, registry: &CommandR
 
             for combo in &combos {
                 if !filter_lower.is_empty()
-                    && !combo.cmd_name().to_ascii_lowercase().contains(&filter_lower)
+                    && !combo
+                        .cmd_name()
+                        .to_ascii_lowercase()
+                        .contains(&filter_lower)
                     && !combo.key_str().to_ascii_lowercase().contains(&filter_lower)
                     && !combo.context().to_ascii_lowercase().contains(&filter_lower)
                 {
@@ -625,7 +657,7 @@ fn show_pref_page(ui: &mut Ui, state: &mut PreferencesState, registry: &CommandR
                     } else {
                         Color32::from_rgb(240, 140, 80)
                     }));
-                    if ui.small_button("✕").clicked() {
+                    if ui.small_button("×").clicked() {
                         to_remove = Some((
                             combo.context().to_string(),
                             combo.cmd_name().to_string(),
@@ -640,13 +672,7 @@ fn show_pref_page(ui: &mut Ui, state: &mut PreferencesState, registry: &CommandR
             }
         }
         PrefPage::Backup => {
-            opt_bool(
-                opts,
-                "App/Auto/Save",
-                true,
-                ui,
-                "Enable periodic autosave",
-            );
+            opt_bool(opts, "App/Auto/Save", true, ui, "Enable periodic autosave");
             opt_int(
                 opts,
                 "App/Auto/Save Every Seconds",

@@ -510,3 +510,24 @@ pub fn open_default_audio_player(provider: Arc<dyn AudioProvider>) -> Result<Box
         Ok(Box::new(PullAudioPlayer::new(provider)))
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::DummyAudioProvider;
+
+    #[test]
+    fn host_pull_handle_drives_the_attached_controller_player() {
+        let mut player: Box<dyn AudioPlayer> =
+            Box::new(PullAudioPlayer::new(Arc::new(DummyAudioProvider::noise())));
+        let output = player.pull_handle().unwrap();
+        player.play(125, 256);
+        let mut pcm = [0_i16; 128];
+        assert_eq!(output.render_frames(&mut pcm), 128);
+        assert!(pcm.iter().any(|&sample| sample != 0));
+        assert_eq!(player.get_current_position(), 253);
+        player.stop();
+        assert_eq!(output.render_frames(&mut pcm), 0);
+        assert!(pcm.iter().all(|&sample| sample == 0));
+    }
+}

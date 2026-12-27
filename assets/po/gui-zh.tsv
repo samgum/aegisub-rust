@@ -329,3 +329,37 @@ Transform Framerate	转换帧率	轉換幀率
 Cancelled	已取消	已取消
 Browse...	浏览…	瀏覽…
 Reload Autoload Scripts	重载自动加载脚本	重新載入自動載入的指令碼
+Loading audio…	正在加载音频…	正在載入音訊…
+Loaded audio	已加载音频	已載入音訊
+Audio load failed	音频加载失败	音訊載入失敗
+Split after character	在第几个字符后切分	在第幾個字元後切分
+Document saved	文档已保存	文件已儲存
+Writing document…	正在写入文档…	正在寫入文件…
+Character encoding	字符编码	字元編碼
+Android audio output failed	Android 音频输出失败	Android 音訊輸出失敗
+Document provider failed. Check permissions or use Save As.	文档读写失败，请检查授权或使用另存为。	文件讀寫失敗，請檢查權限或使用另存新檔。
+Stop Script	停止脚本	停止指令碼
+Script execution failed.	脚本执行失败。	指令碼執行失敗。
+Document changed. Script result discarded.	文档已更改，未应用脚本结果。	文件已變更，未套用指令碼結果。
+Loaded subtitles	已加载字幕	已載入字幕
+Next line	下一行	下一行
+Active Line	当前行	目前行
+Selected only	仅选中行	僅選取行
+ScriptPlayRes	脚本分辨率	腳本解析度
+Inactive	非当前行	非目前行
+Sentence	句首大写	句首大寫
+Smart Align	智能对齐	智慧對齊
+Auto-detect	自动检测	自動偵測
+Simplified Chinese	简体中文	簡體中文
+Traditional Chinese	繁体中文	繁體中文
+FilmTv	影视	影視
+SongLyrics	歌词	歌詞
+BilingualTransTop	双语（译文在上）	雙語（譯文在上）
+BilingualOrigTop	双语（原文在上）	雙語（原文在上）
+DualTrack	双轨	雙軌
+Animate cubic-out \move	缓出动画 \move	緩出動畫 \move
+Primary (\1c)	主要颜色 (\1c)	主要顏色 (\1c)
+Secondary (\2c)	次要颜色 (\2c)	次要顏色 (\2c)
+Outline (\3c)	描边 (\3c)	外框 (\3c)
+Shadow (\4c)	阴影 (\4c)	陰影 (\4c)
+ASS Alpha (0=opaque)	ASS 透明度（0 为不透明）	ASS 透明度（0 為不透明）

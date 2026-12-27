@@ -4,6 +4,9 @@
 
 #[cfg(all(feature = "android", target_os = "android"))]
 mod android;
+#[cfg(any(test, all(feature = "android", target_os = "android")))]
+mod android_document;
+mod media_audio;
 mod fonts;
 #[cfg(feature = "desktop")]
 mod screenshots;
@@ -546,6 +549,15 @@ mod tests {
         ));
         std::fs::write(&mkv_path, build_test_mkv_bytes()).expect("write synthetic mkv");
 
+        // Automatic prompts preserve existing subtitles. In a fresh project,
+        // confirming without a selection must not import a track.
+        let mut fresh = AegisubAppState::new_headless();
+        assert!(fresh.dialogs.mkv_picker.auto_prompt(&mkv_path, &fresh.ctx));
+        assert_eq!(fresh.dialogs.mkv_picker.selected_track, None);
+        assert!(!fresh.dialogs.mkv_picker.confirm(&mut fresh.ctx));
+        assert!(!state.dialogs.mkv_picker.auto_prompt(&mkv_path, &state.ctx));
+        assert!(!state.dialogs.mkv_picker.open);
+
         // 1. Probing opens the selector dialog with both embedded tracks
         assert!(state
             .dialogs
@@ -761,6 +773,7 @@ mod tests {
             .expect("dummy video");
         state.execute_command("audio/open/blank");
 
+        assert!(state.ctx.audio.player().and_then(|p| p.pull_handle()).is_some());
         state.execute_command("video/play");
         assert!(state.ctx.video.is_playing());
         assert!(state.ctx.audio.is_playing());

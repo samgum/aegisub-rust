@@ -218,6 +218,7 @@ pub struct AppContext {
     pub selection: SelectionController,
     pub video: VideoController,
     pub audio: AudioController,
+    use_audio_device: bool,
     pub audio_dialogue_timing: DialogueTimingController,
     pub audio_karaoke_timing: KaraokeTimingController,
     pub visual_tool: VisualToolState,
@@ -287,13 +288,13 @@ impl AppContext {
         Self::build(true, true)
     }
 
-    /// Construct a lightweight headless [`AppContext`] (no OS system font scan), ideal for
-    /// unit tests and fast CLI invocation.
+    /// Headless tests and CLI calls use a pull player without opening the
+    /// system audio device or scanning installed fonts.
     pub fn new_headless() -> Self {
         Self::build(false, true)
     }
 
-    fn build(load_system_fonts: bool, load_bundled_automation: bool) -> Self {
+    fn build(use_system_services: bool, load_bundled_automation: bool) -> Self {
         let mut options = Options::load_defaults(None, DEFAULT_CONFIG_JSON).unwrap_or_default();
         let mut hotkeys = HotkeyMap::from_json(DEFAULT_HOTKEY_JSON).unwrap_or_default();
         apply_hotkey_migrations(&mut hotkeys, &mut options);
@@ -356,7 +357,7 @@ impl AppContext {
                 .max(1) as usize,
         };
 
-        let mut subs_provider = if load_system_fonts {
+        let mut subs_provider = if use_system_services {
             PureRustSubtitlesProvider::new()
         } else {
             PureRustSubtitlesProvider::without_system_fonts()
@@ -397,6 +398,7 @@ impl AppContext {
             selection,
             video,
             audio,
+            use_audio_device: use_system_services,
             audio_dialogue_timing,
             audio_karaoke_timing,
             visual_tool: VisualToolState::new(VisualToolKind::Cross, res_vec, res_vec),
@@ -755,8 +757,12 @@ impl AppContext {
     /// Attach an [`AudioProvider`] with a playback backend (falling back to [`PullAudioPlayer`]
     /// on headless systems where no audio hardware exists).
     pub fn attach_audio_provider(&mut self, provider: Arc<dyn AudioProvider>, path: Option<PathBuf>) {
-        let player: Box<dyn AudioPlayer> = open_default_audio_player(Arc::clone(&provider))
-            .unwrap_or_else(|_| Box::new(PullAudioPlayer::new(Arc::clone(&provider))));
+        let player: Box<dyn AudioPlayer> = if self.use_audio_device {
+            open_default_audio_player(Arc::clone(&provider))
+                .unwrap_or_else(|_| Box::new(PullAudioPlayer::new(Arc::clone(&provider))))
+        } else {
+            Box::new(PullAudioPlayer::new(Arc::clone(&provider)))
+        };
         self.audio.set_audio(Some(provider), Some(player));
         self.audio_path = path.clone();
         if let Some(ref p) = path {

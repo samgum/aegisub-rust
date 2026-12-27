@@ -12,6 +12,7 @@ use jni::objects::{GlobalRef, JObject, JString, JValue};
 use jni::{JNIEnv, JavaVM};
 use winit::platform::android::activity::AndroidApp;
 
+use crate::android_document::{stage, Write};
 use crate::{MkvTrackPickerState, MobileTab};
 
 #[path = "android_audio.rs"]
@@ -50,6 +51,20 @@ pub(crate) fn init(app: &AndroidApp) {
     });
 }
 
+pub(crate) fn apply_device_language() {
+    if let Ok(Some(locale)) = Bridge::current().take("deviceLanguage") {
+        let _ = aegisub_i18n::set_language(&locale);
+    }
+}
+
+pub(crate) fn cache_directory() -> Option<PathBuf> {
+    Bridge::current()
+        .take("audioCacheDirectory")
+        .ok()
+        .flatten()
+        .map(PathBuf::from)
+}
+
 impl Bridge {
     fn current() -> Self {
         ACTIVITY.with(|current| {
@@ -85,11 +100,6 @@ impl Bridge {
             Ok(Some(value))
         })
     }
-}
-
-struct Write {
-    path: PathBuf,
-    commit: Option<i32>,
 }
 
 #[derive(Default)]
@@ -241,7 +251,7 @@ impl Platform {
         match result {
             Ok(pending) => {
                 self.writing = Some(pending);
-                ctx.set_status("Writing document…");
+                ctx.set_status(crate::ui::tr("Writing document…"));
             }
             Err(e) => ctx.set_status(format!("Save failed: {e}")),
         }
@@ -253,6 +263,7 @@ impl Platform {
         ctx: &mut AppContext,
         picker: &mut MkvTrackPickerState,
         tab: &mut MobileTab,
+        audio_loader: &mut crate::media_audio::AudioLoader,
     ) -> Option<PathBuf> {
         // JNI callbacks can arrive after onResume and after the last touch event.
         egui.request_repaint_after(Duration::from_millis(if self.input_focus.is_some() {
@@ -261,16 +272,16 @@ impl Platform {
             150
         }));
         if self.audio_failed.swap(false, Ordering::AcqRel) {
-            ctx.set_status("Android audio output failed");
+            ctx.set_status(crate::ui::tr("Android audio output failed"));
         }
         if let Some(path) = self.charset_file.clone() {
             let mut open = true;
             let mut load = false;
-            egui::Window::new("Character encoding")
+            egui::Window::new(crate::ui::tr("Character encoding"))
                 .open(&mut open)
                 .show(egui, |ui| {
                     ui.text_edit_singleline(&mut self.charset);
-                    load = ui.button("Open").clicked();
+                    load = ui.button(crate::ui::tr("Open")).clicked();
                 });
             if load {
                 let charset = self.charset.trim();
@@ -302,7 +313,9 @@ impl Platform {
                 "ERROR" => {
                     self.picker = None;
                     self.writing = None;
-                    ctx.set_status("Document provider failed. Check permissions or use Save As.");
+                    ctx.set_status(crate::ui::tr(
+                        "Document provider failed. Check permissions or use Save As.",
+                    ));
                 }
                 "OPEN" => {
                     let Some(req) = self.picker.take() else {
@@ -311,16 +324,23 @@ impl Platform {
                     let result = match req {
                         DialogRequest::OpenVideo => {
                             let result = video::open(ctx, &path, bridge.clone());
-                            picker.probe_video_path(&path, ctx);
+                            picker.auto_prompt(&path, ctx);
                             result.map(|_| MobileTab::Video)
                         }
-                        DialogRequest::OpenAudio => ctx
-                            .load_audio(data)
-                            .map(|_| MobileTab::Audio)
-                            .map_err(|e| e.to_string()),
+                        DialogRequest::OpenAudio => {
+                            audio_loader.start(ctx, path, false);
+                            Ok(MobileTab::Audio)
+                        }
                         DialogRequest::OpenSubtitles => ctx
                             .load_subtitles(&path, None)
-                            .map(|_| MobileTab::Grid)
+                            .map(|_| {
+                                let name = path.file_name().unwrap_or_default().to_string_lossy();
+                                ctx.set_status(format!(
+                                    "{} {name}",
+                                    crate::ui::tr("Loaded subtitles")
+                                ));
+                                MobileTab::Grid
+                            })
                             .map_err(|e| e.to_string()),
                         DialogRequest::OpenSubtitlesCharset => {
                             self.charset = "UTF-8".into();
@@ -351,75 +371,11 @@ impl Platform {
                     let Some(write) = self.writing.take() else {
                         continue;
                     };
-                    if write.path != path {
-                        ctx.set_status("Unexpected document response");
-                        continue;
-                    }
-                    // Never mark subsequent edits (or a newly opened document) saved.
-                    if let Some(commit) = write.commit {
-                        if commit != ctx.subs.commit_id() {
-                            ctx.set_status("Saved earlier revision. Current edits are unsaved.");
-                            continue;
-                        }
-                        ctx.subs.set_filename(Some(path.clone()));
-                        ctx.subs.mark_saved();
-                        let _ = ctx.paths.set_token("?script", &path);
-                        let _ = ctx.mru.add("Subtitle", data.to_owned());
-                    }
-                    ctx.set_status("Document saved");
+                    write.acknowledge(ctx, &path);
                 }
                 _ => {}
             }
         }
         None
     }
-}
-
-fn stage(
-    ctx: &mut AppContext,
-    req: &DialogRequest,
-    path: &Path,
-    snapshot: &Path,
-) -> Result<Option<i32>, String> {
-    use DialogRequest::*;
-    match req {
-        SaveSubtitlesAs | CollabSaveCopy => {
-            let writer = ctx
-                .format_registry
-                .get_writer(path)
-                .map_err(|e| e.to_string())?;
-            let fps = ctx.active_framerate();
-            let charset = ctx
-                .options
-                .get_string("App/Save Charset")
-                .unwrap_or("UTF-8");
-            let mut file = ctx.subs.file().clone();
-            if let Some(active) = ctx.selection.active_line_idx {
-                file.properties.active_row = active as i32;
-            }
-            writer
-                .write_file(&file, snapshot, &fps, Some(charset))
-                .map_err(|e| e.to_string())?;
-            let update = matches!(req, SaveSubtitlesAs) && writer.can_save(&file);
-            return Ok(update.then(|| ctx.subs.commit_id()));
-        }
-        SaveAudioClip => {
-            let provider = ctx.audio.provider().ok_or("No audio loaded")?;
-            let range = ctx.active_audio_primary_range();
-            aegisub_audio::save_audio_clip(provider.as_ref(), snapshot, range.begin(), range.end())
-                .map_err(|e| e.to_string())?;
-        }
-        SaveKeyframes => aegisub_core::keyframe::save_keyframes(snapshot, &ctx.keyframes)
-            .map_err(|e| e.to_string())?,
-        SaveTimecodes => ctx
-            .active_framerate()
-            .save(snapshot, ctx.video.frame_count().max(0) as usize)
-            .map_err(|e| e.to_string())?,
-        SaveFrameSnapshot { raw, subs_only } => {
-            crate::app::write_video_snapshot(ctx, snapshot, *raw, *subs_only)
-                .map_err(|e| e.to_string())?
-        }
-        _ => return Err("Unsupported save action".into()),
-    }
-    Ok(None)
 }

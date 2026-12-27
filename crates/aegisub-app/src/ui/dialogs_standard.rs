@@ -41,6 +41,7 @@ use crate::ui::{
 };
 
 mod automation;
+mod script_task;
 use automation::show_automation_dialog;
 
 /// State for ALL standard Aegisub dialogs.
@@ -53,6 +54,7 @@ pub struct StandardDialogsState {
     pub attach_path_input: String,
 
     pub automation_open: bool,
+    script_task: Option<script_task::ScriptTask>,
     pub automation_script_path: String,
     pub automation_status: String,
 
@@ -210,6 +212,7 @@ impl Default for StandardDialogsState {
             attach_path_input: String::new(),
 
             automation_open: false,
+            script_task: None,
             automation_script_path: String::new(),
             automation_status: String::new(),
 
@@ -756,7 +759,7 @@ fn show_color_picker_dialog(
         _ => "Shadow (\\4c)",
     };
 
-    egui::Window::new(format!("Color Picker — {target_name}"))
+    egui::Window::new(format!("{} — {}", tr("Color Picker"), tr(target_name)))
         .open(&mut open)
         .default_size([380.0, 390.0])
         .show(egui_ctx, |ui| {
@@ -782,7 +785,7 @@ fn show_color_picker_dialog(
             changed |= ui.add(egui::Slider::new(&mut rgb[0], 0..=255).text("R")).changed();
             changed |= ui.add(egui::Slider::new(&mut rgb[1], 0..=255).text("G")).changed();
             changed |= ui.add(egui::Slider::new(&mut rgb[2], 0..=255).text("B")).changed();
-            ui.add(egui::Slider::new(&mut st.color_alpha, 0..=255).text("ASS Alpha (0=opaque)"));
+            ui.add(egui::Slider::new(&mut st.color_alpha, 0..=255).text(tr("ASS Alpha (0=opaque)")));
 
             // HSL sliders
             let (mut h, mut s, mut l) = rgb_to_hsl(rgb[0], rgb[1], rgb[2]);

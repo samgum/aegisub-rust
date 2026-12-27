@@ -10,7 +10,6 @@ use std::collections::{BTreeSet, HashMap};
 use std::path::PathBuf;
 
 enum ScriptAction {
-    Run(String),
     Add(PathBuf),
     Reload(bool, usize),
     Remove(usize),
@@ -28,6 +27,7 @@ pub(super) fn show_automation_dialog(
     }
     let mut open = true;
     let mut action = None;
+    let mut run = None;
     egui::Window::new(tr("Automation Manager"))
         .open(&mut open)
         .default_size([650.0, 490.0])
@@ -111,7 +111,7 @@ pub(super) fn show_automation_dialog(
                                 .add_enabled(enabled, egui::Button::new(tr("Run")).small())
                                 .clicked()
                             {
-                                action = Some(ScriptAction::Run(command.clone()));
+                                run = Some(command.clone());
                             }
                             ui.label(cmd.display_name(ctx));
                             ui.label(RichText::new(cmd.help(ctx)).small().weak());
@@ -132,7 +132,9 @@ pub(super) fn show_automation_dialog(
                 }
             });
         });
-    if let Some(action) = action {
+    if let Some(command) = run {
+        st.start_script(ctx, registry, &command);
+    } else if let Some(action) = action {
         st.automation_status = manage_script(ctx, registry, action);
         st.export_chain = None;
     }
@@ -145,15 +147,6 @@ fn manage_script(
     action: ScriptAction,
 ) -> String {
     match action {
-        ScriptAction::Run(command) => {
-            if !registry.validate(&command, ctx) {
-                return tr("Macro is unavailable for this selection.");
-            }
-            return match registry.execute(&command, ctx) {
-                Ok(()) => ctx.status_message.clone(),
-                Err(error) => error.to_string(),
-            };
-        }
         ScriptAction::Add(path) => {
             if !path.is_file()
                 || !path
@@ -455,7 +448,7 @@ impl ExportChain {
     }
 }
 
-fn show_config(ui: &mut Ui, spec: &mut ConfigDialogSpec) {
+pub(super) fn show_config(ui: &mut Ui, spec: &mut ConfigDialogSpec) {
     use ConfigControlKind::*;
     let mut controls: Vec<_> = spec.controls.iter_mut().collect();
     controls.sort_by_key(|c| (c.y, c.x));

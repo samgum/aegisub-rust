@@ -110,6 +110,24 @@ pub struct MkvTrackPickerState {
 }
 
 impl MkvTrackPickerState {
+    /// Match Project::PromptLoadVideoSubtitles: opening media must never
+    /// replace an existing script or select a subtitle track by default.
+    pub(crate) fn auto_prompt(&mut self, path: &Path, ctx: &AppContext) -> bool {
+        let events = &ctx.subs.file().events;
+        if ctx.subs.is_modified()
+            || ctx.subs.filename().is_some()
+            || events.len() > 1
+            || events.first().is_some_and(|line| !line.text.is_empty())
+        {
+            return false;
+        }
+        if !self.probe_video_path(path, ctx) {
+            return false;
+        }
+        self.selected_track = None;
+        true
+    }
+
     /// Populate and open the picker dialog with discovered Matroska subtitle tracks.
     pub fn open_for_tracks(&mut self, path: PathBuf, tracks: Vec<MkvSubtitleTrack>) {
         self.selected_track = tracks.first().map(|t| t.track_number);
@@ -277,7 +295,7 @@ impl DialogState {
                         if let Err(e) = ctx.load_video(&p.to_string_lossy()) {
                             ctx.set_status(format!("Failed to open video: {e}"));
                         }
-                        self.mkv_picker.probe_video_path(&p, ctx);
+                        self.mkv_picker.auto_prompt(&p, ctx);
                         return;
                     }
                     #[cfg(feature = "desktop")]
@@ -641,6 +659,7 @@ pub struct AegisubAppState {
     // Live audio/video playback synchronization state
     #[cfg(all(feature = "android", target_os = "android"))]
     android: crate::android::Platform,
+    audio_loader: crate::media_audio::AudioLoader,
     last_playback_tick: Option<Instant>,
     video_audio_synced: bool,
 }
@@ -704,6 +723,7 @@ impl AegisubAppState {
             force_mobile_layout: None,
             #[cfg(all(feature = "android", target_os = "android"))]
             android: crate::android::Platform::default(),
+            audio_loader: crate::media_audio::AudioLoader::default(),
             last_playback_tick: None,
             video_audio_synced: false,
         };
@@ -876,6 +896,7 @@ impl AegisubAppState {
     /// Returns `true` while either audio or video playback is active (caller should schedule a
     /// 60 FPS repaint via `request_repaint_after(Duration::from_millis(16))`).
     pub fn tick_playback(&mut self, now: Instant) -> bool {
+        let loading = self.audio_loader.poll(&mut self.ctx);
         self.ensure_audio_player_synced();
 
         let audio_playing = self.ctx.audio.is_playing();
@@ -885,7 +906,7 @@ impl AegisubAppState {
             self.last_playback_tick = None;
             self.audio_state.playback_pos_ms = None;
             self.video_audio_synced = false;
-            return false;
+            return loading;
         }
 
         #[cfg(not(target_os = "android"))]
@@ -936,7 +957,7 @@ impl AegisubAppState {
             self.video_audio_synced = false;
         }
 
-        self.ctx.audio.is_playing() || self.ctx.video.is_playing()
+        loading || self.ctx.audio.is_playing() || self.ctx.video.is_playing()
     }
 
     /// Determine whether to render the narrow-screen / Android touch-tab layout.
@@ -949,7 +970,26 @@ impl AegisubAppState {
 
     /// Execute any registered command by canonical name, logging errors & syncing playback.
     pub fn execute_command(&mut self, name: &str) {
+        if name.starts_with("automation/lua/") {
+            self.dialogs.standard.start_script(&mut self.ctx, &self.registry, name);
+            return;
+        }
         self.ensure_audio_player_synced();
+        if name == "audio/open/video" {
+            if let Some(path) = self.ctx.video_path.clone() {
+                self.audio_loader.start(&mut self.ctx, path, true);
+                return;
+            }
+        }
+        if matches!(name, "audio/close" | "audio/open/blank" | "audio/open/noise") {
+            self.audio_loader.cancel();
+        }
+        if let Some(idx) = name.strip_prefix("recent/audio/").and_then(|s| s.parse::<usize>().ok()) {
+            if let Some(path) = self.ctx.mru.get("Audio").ok().and_then(|items| items.get(idx)).cloned() {
+                self.audio_loader.start(&mut self.ctx, path.into(), false);
+                return;
+            }
+        }
         #[cfg(all(feature = "android", target_os = "android"))]
         if name == "subtitle/save" {
             self.android.save(&mut self.ctx);
@@ -1017,6 +1057,16 @@ impl AegisubAppState {
     ) {
         let reqs = self.ctx.take_dialogs();
         for req in reqs {
+            #[cfg(feature = "desktop")]
+            if use_native_pickers && req == DialogRequest::OpenAudio {
+                if let Some(path) = native_open_file(
+                    "Open Audio", "Audio / Media",
+                    &["wav", "w64", "flac", "mp3", "ogg", "opus", "m4a", "aac", "mkv", "mp4"],
+                ) {
+                    self.audio_loader.start(&mut self.ctx, path, false);
+                }
+                continue;
+            }
             #[cfg(all(feature = "android", target_os = "android"))]
             if use_native_pickers && self.android.request(&req, &mut self.ctx) {
                 continue;
@@ -1058,13 +1108,12 @@ impl AegisubAppState {
             }
             "mkv" | "mka" | "mks" => {
                 let video_res = self.ctx.load_video(&raw);
-                let prompted = self.dialogs.mkv_picker.probe_video_path(path, &self.ctx);
+                let prompted = self.dialogs.mkv_picker.auto_prompt(path, &self.ctx);
                 if let Err(e) = video_res {
                     if !prompted {
-                        if let Err(se) = self.ctx.load_subtitles(path, None) {
-                            self.ctx
-                                .set_status(format!("Failed to open MKV ({e}; {se})"));
-                        }
+                        // Explicitly opening subtitles is still available. Never
+                        // reinterpret a failed video open as an implicit script load.
+                        self.ctx.set_status(format!("Failed to open MKV: {e}"));
                     }
                 }
             }
@@ -1074,11 +1123,7 @@ impl AegisubAppState {
                 }
             }
             "wav" | "flac" | "mp3" | "ogg" | "opus" | "m4a" | "aac" | "w64" => {
-                if let Err(e) = self.ctx.load_audio(&raw) {
-                    self.ctx.set_status(format!("Failed to open audio: {e}"));
-                } else {
-                    self.ensure_audio_player_synced();
-                }
+                self.audio_loader.start(&mut self.ctx, path.to_owned(), false);
             }
             _ => {
                 if let Err(e) = self.ctx.load_subtitles(path, None) {
@@ -1104,6 +1149,8 @@ impl AegisubApp {
     /// if `Tool/Control Bridge/Enabled` is true.
     pub fn new(cc: &eframe::CreationContext<'_>, initial_file: Option<PathBuf>) -> Self {
         aegisub_i18n::init_from_system_locale();
+        #[cfg(all(feature = "android", target_os = "android"))]
+        crate::android::apply_device_language();
         install_cjk_fallback_fonts(&cc.egui_ctx);
         let rt = tokio::runtime::Builder::new_multi_thread()
             .worker_threads(2)
@@ -1132,11 +1179,15 @@ impl eframe::App for AegisubApp {
     }
 
     fn update(&mut self, egui_ctx: &egui::Context, _frame: &mut eframe::Frame) {
+        if self.state.dialogs.standard.poll_script(egui_ctx, &mut self.state.ctx) {
+            return;
+        }
         #[cfg(all(feature = "android", target_os = "android"))]
         {
             let state = &mut self.state;
             if let Some(path) = state.android.poll(
                 egui_ctx, &mut state.ctx, &mut state.dialogs.mkv_picker, &mut state.mobile_tab,
+                &mut state.audio_loader,
             ) {
                 state.handle_dropped_path(&path);
             }
@@ -1198,7 +1249,7 @@ impl eframe::App for AegisubApp {
                 for entry in &main_entries {
                     match entry {
                         MenuEntry::Submenu { submenu, text, .. } => {
-                            let label = strip_mnemonic(&tr(text));
+                            let label = crate::ui::menu_title(text);
                             ui.menu_button(label, |ui| {
                                 render_menu_by_name(
                                     ui,
@@ -1211,7 +1262,7 @@ impl eframe::App for AegisubApp {
                             });
                         }
                         MenuEntry::Automation { text, .. } => {
-                            let label = strip_mnemonic(&tr(text));
+                            let label = crate::ui::menu_title(text);
                             ui.menu_button(label, |ui| {
                                 if ui.button(tr("Automation...")).clicked() {
                                     pending_cmd = Some("am/meta".to_string());
@@ -1245,6 +1296,7 @@ impl eframe::App for AegisubApp {
                 }
             };
             if mobile {
+                ui.spacing_mut().interact_size.y = 40.0;
                 ui.menu_button(format!("☰  {}", tr("Menu")), |ui| show_menus(ui));
             } else {
                 egui::menu::bar(ui, show_menus);
@@ -1255,13 +1307,14 @@ impl eframe::App for AegisubApp {
         if self.state.ctx.show_toolbar && !mobile {
             egui::TopBottomPanel::top("aegisub_main_toolbar").show(egui_ctx, |ui| {
                 ui.horizontal_wrapped(|ui| {
+                    ui.spacing_mut().item_spacing.x = 1.0;
                     let items = self
                         .state
                         .toolbars
                         .get("main")
                         .map(|s| s.to_vec())
                         .unwrap_or_default();
-                    let btn_sz = Vec2::new(24.0_f32, 22.0_f32);
+                    let btn_sz = Vec2::splat(22.0);
                     for cmd_name in &items {
                         if cmd_name.is_empty() {
                             ui.separator();
@@ -1390,7 +1443,7 @@ impl eframe::App for AegisubApp {
                         if ui
                             .small_button(
                                 RichText::new(format!("Bridge :{}", srv.port()))
-                                    .color(Color32::from_rgb(115, 200, 255)),
+                                    .color(Color32::from_rgb(23, 93, 155)),
                             )
                             .on_hover_text(tr("Open Control Bridge & MCP Settings"))
                             .clicked()
@@ -1405,6 +1458,7 @@ impl eframe::App for AegisubApp {
         // 11. Central Responsive Body
         egui::CentralPanel::default().show(egui_ctx, |ui| {
             if mobile {
+                ui.spacing_mut().interact_size.y = 40.0;
                 match self.state.mobile_tab {
                     MobileTab::Grid => {
                         if let Some(cmd) = show_subtitle_grid(
@@ -1464,11 +1518,12 @@ impl eframe::App for AegisubApp {
                 let top_h = match mode {
                     DisplayMode::SubsOnly => (avail_h * 0.30).clamp(165.0, 260.0),
                     DisplayMode::VideoSubs | DisplayMode::AudioSubs | DisplayMode::Full => {
-                        (avail_h * 0.60).clamp(300.0, (avail_h - 110.0).max(300.0))
+                        (avail_h * 0.56).clamp(295.0, (avail_h - 100.0).max(295.0))
                     }
                 };
 
                 ui.allocate_ui(egui::vec2(ui.available_width(), top_h), |ui| {
+                    ui.set_min_height(top_h);
                     match mode {
                         DisplayMode::SubsOnly => {
                             if let Some(cmd) = show_edit_box(
@@ -1692,7 +1747,7 @@ impl eframe::App for AegisubApp {
     }
 }
 
-fn render_menu_by_name(
+pub(crate) fn render_menu_by_name(
     ui: &mut Ui,
     menu_name: &str,
     menus: &MenuConfig,
@@ -1895,7 +1950,7 @@ fn show_file_path_modal(
                     if let Err(e) = ctx.load_video(&p.to_string_lossy()) {
                         ctx.set_status(format!("Video error: {e}"));
                     }
-                    mkv_picker.probe_video_path(&p, ctx);
+                    mkv_picker.auto_prompt(&p, ctx);
                 }
                 FilePathModalKind::OpenAudio => {
                     if let Err(e) = ctx.load_audio(&p.to_string_lossy()) {

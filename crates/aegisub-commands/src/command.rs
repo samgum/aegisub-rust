@@ -184,21 +184,35 @@ impl Command for LuaMacroCommand {
             )
             .map_err(|e| CommandError::Automation(e.to_string()))?;
 
-        if res.cancelled {
-            ctx.set_status(format!("Cancelled macro: {}", self.display_name));
-            return Ok(());
-        }
+        Self::apply_result(ctx, &self.display_name, res);
+        Ok(())
+    }
+}
 
-        let undo_label = res
-            .undo_points
-            .last()
-            .cloned()
-            .unwrap_or_else(|| self.display_name.clone());
-        ctx.subs.commit(
-            undo_label,
-            CommitType::DIAG_ADDREM | CommitType::DIAG_FULL | CommitType::STYLES | CommitType::SCRIPTINFO,
-            None,
-        );
+impl LuaMacroCommand {
+    /// Share commit and selection handling between command execution and the GUI worker.
+    /// A read-only macro such as Select overlaps must not add an empty undo step.
+    pub fn apply_result(
+        ctx: &mut AppContext,
+        display_name: &str,
+        res: aegisub_automation::MacroRunResult,
+    ) {
+        if res.cancelled {
+            ctx.set_status(format!("Cancelled macro: {display_name}"));
+            return;
+        }
+        if res.commit_bits != 0 {
+            let undo_label = res
+                .undo_points
+                .last()
+                .cloned()
+                .unwrap_or_else(|| display_name.to_owned());
+            ctx.subs.commit(
+                undo_label,
+                CommitType::from_bits_retain(res.commit_bits),
+                None,
+            );
+        }
 
         if let Some(new_rows) = res.selected_rows {
             let new_set: BTreeSet<usize> = new_rows.into_iter().collect();
@@ -213,8 +227,8 @@ impl Command for LuaMacroCommand {
         ctx.clamp_selection();
         ctx.sync_subtitles_provider();
         ctx.sync_audio_timing_from_selection();
-        ctx.set_status(format!("Executed macro: {}", self.display_name));
-        Ok(())
+        ctx.refresh_original_text();
+        ctx.set_status(format!("Executed macro: {display_name}"));
     }
 }
 

@@ -132,3 +132,13 @@ pub(crate) fn tr(key: &str) -> String {
         text
     }
 }
+
+pub(crate) fn menu_title(raw: &str) -> String {
+    let label = strip_mnemonic(&tr(raw));
+    if matches!(aegisub_i18n::current_language().as_str(), "zh_CN" | "zh_TW") {
+        if let Some(key) = raw.split_once('&').and_then(|(_,s)| s.chars().next()) {
+            return format!("{label}({})",key.to_ascii_uppercase());
+        }
+    }
+    label
+}

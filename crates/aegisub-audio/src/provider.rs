@@ -749,7 +749,20 @@ impl SymphoniaAudioProvider {
 
     /// Open and decode a specific 0-based audio track index (or first decodable audio track if `None`).
     pub fn open_track(path: impl AsRef<Path>, track_index: Option<usize>) -> Result<Self> {
-        let path_ref = path.as_ref();
+        let mut samples = Vec::new();
+        let (channels, sample_rate, num_sample_frames) =
+            Self::decode_track(path.as_ref(), track_index, |chunk| {
+                samples.extend_from_slice(chunk);
+                Ok(())
+            })?;
+        Ok(Self { samples, channels, sample_rate, num_sample_frames })
+    }
+
+    fn decode_track(
+        path_ref: &Path,
+        track_index: Option<usize>,
+        mut emit: impl FnMut(&[i16]) -> Result<()>,
+    ) -> Result<(i32, i32, i64)> {
         let file = match File::open(path_ref) {
             Ok(f) => f,
             Err(e) if e.kind() == io::ErrorKind::NotFound => {
@@ -777,14 +790,19 @@ impl SymphoniaAudioProvider {
         let audio_tracks: Vec<_> = format
             .tracks()
             .iter()
-            .filter(|t| t.codec_params.codec != CODEC_TYPE_NULL)
+            .filter(|t| {
+                t.codec_params.codec != CODEC_TYPE_NULL
+                    && symphonia::default::get_codecs()
+                        .get_codec(t.codec_params.codec)
+                        .is_some()
+            })
             .collect();
 
         let track = match track_index {
             Some(idx) => audio_tracks.get(idx).copied(),
             None => format
                 .default_track()
-                .filter(|t| t.codec_params.codec != CODEC_TYPE_NULL)
+                .filter(|t| audio_tracks.iter().any(|audio| audio.id == t.id))
                 .or_else(|| audio_tracks.first().copied()),
         }
         .ok_or_else(|| AudioError::DataNotFound("No supported audio track found".into()))?;
@@ -798,7 +816,7 @@ impl SymphoniaAudioProvider {
 
         let mut sample_rate = codec_params.sample_rate.unwrap_or(0) as i32;
         let mut channels = codec_params.channels.map(|c| c.count()).unwrap_or(0) as i32;
-        let mut samples: Vec<i16> = Vec::new();
+        let mut sample_count = 0_i64;
         let mut sample_buf: Option<SampleBuffer<i16>> = None;
         let mut sample_buf_cap: usize = 0;
 
@@ -827,12 +845,13 @@ impl SymphoniaAudioProvider {
             match decoder.decode(&packet) {
                 Ok(decoded) => {
                     let spec = *decoded.spec();
-                    if sample_rate == 0 {
-                        sample_rate = spec.rate as i32;
+                    if sample_count > 0
+                        && (spec.rate as i32 != sample_rate || spec.channels.count() as i32 != channels)
+                    {
+                        return Err(AudioError::Decode("Audio format changed during decoding".into()));
                     }
-                    if channels == 0 {
-                        channels = spec.channels.count() as i32;
-                    }
+                    sample_rate = spec.rate as i32;
+                    channels = spec.channels.count() as i32;
                     let cap = decoded.capacity();
                     if sample_buf.is_none() || cap > sample_buf_cap {
                         sample_buf = Some(SampleBuffer::<i16>::new(cap as u64, spec));
@@ -840,7 +859,8 @@ impl SymphoniaAudioProvider {
                     }
                     if let Some(sbuf) = sample_buf.as_mut() {
                         sbuf.copy_interleaved_ref(decoded);
-                        samples.extend_from_slice(sbuf.samples());
+                        emit(sbuf.samples())?;
+                        sample_count += sbuf.samples().len() as i64;
                     }
                 }
                 Err(SymphoniaError::DecodeError(err)) => {
@@ -858,19 +878,13 @@ impl SymphoniaAudioProvider {
             }
         }
 
-        if channels <= 0 || sample_rate <= 0 || samples.is_empty() {
+        if channels <= 0 || sample_rate <= 0 || sample_count == 0 {
             return Err(AudioError::DataNotFound(
                 "Symphonia decoded zero audio frames".into(),
             ));
         }
 
-        let num_sample_frames = (samples.len() / (channels as usize)) as i64;
-        Ok(Self {
-            samples,
-            channels,
-            sample_rate,
-            num_sample_frames,
-        })
+        Ok((channels, sample_rate, sample_count / i64::from(channels)))
     }
 }
 
@@ -1405,6 +1419,57 @@ impl AudioProvider for RamCacheAudioProvider {
 
 static HD_CACHE_COUNTER: AtomicU64 = AtomicU64::new(0);
 
+/// Use the same local FFmpeg dependency as desktop video for codecs absent
+/// from Symphonia. Keep the decoder's output bounded and reap cancelled jobs.
+#[cfg(not(target_os = "android"))]
+fn decode_ffmpeg_audio(
+    path: &Path,
+    sink: &mut impl Write,
+    cancelled: &AtomicBool,
+) -> Result<(i32, i32, i64)> {
+    use std::process::{Command, Stdio};
+    let mut cmd = Command::new("ffmpeg");
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        cmd.creation_flags(0x08000000);
+    }
+    let mut child = cmd
+        .args(["-v", "error", "-nostdin", "-protocol_whitelist", "file,pipe", "-i"])
+        .arg(path)
+        .args(["-map", "0:a:0", "-vn", "-sn", "-ac", "2", "-ar", "48000",
+               "-f", if cfg!(target_endian = "little") { "s16le" } else { "s16be" }, "pipe:1"])
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
+        .map_err(|e| AudioError::Decode(format!("Cannot start FFmpeg audio decoder: {e}")))?;
+    let result = (|| -> Result<i64> {
+        let mut pipe = child.stdout.take().expect("piped decoder output");
+        let mut buf = vec![0_u8; 64 * 1024];
+        let mut total = 0_i64;
+        loop {
+            if cancelled.load(Ordering::Relaxed) {
+                return Err(AudioError::Provider("Audio load cancelled".into()));
+            }
+            let n = pipe.read(&mut buf)?;
+            if n == 0 { break; }
+            sink.write_all(&buf[..n])?;
+            total += n as i64;
+        }
+        Ok(total)
+    })();
+    if result.is_err() {
+        let _ = child.kill();
+    }
+    let status = child.wait()?;
+    let total = result?;
+    if !status.success() || total == 0 || total % 4 != 0 {
+        return Err(AudioError::Decode("FFmpeg could not decode the audio stream".into()));
+    }
+    Ok((2, 48_000, total / 4))
+}
+
 /// Background-decoded disk-backed temporary cache provider.
 ///
 /// Faithful port of `libaegisub/audio/provider_hd.cpp`.
@@ -1422,9 +1487,7 @@ pub struct HdCacheAudioProvider {
 }
 
 impl HdCacheAudioProvider {
-    /// Start caching `source` into a temporary file inside `dir` on a background thread.
-    pub fn new(source: Arc<dyn AudioProvider>, dir: impl AsRef<Path>) -> Result<Self> {
-        let dir_ref = dir.as_ref();
+    fn create_cache(dir_ref: &Path) -> Result<(PathBuf, File)> {
         fs::create_dir_all(dir_ref)?;
 
         let ts = SystemTime::now()
@@ -1435,11 +1498,73 @@ impl HdCacheAudioProvider {
         let seq = HD_CACHE_COUNTER.fetch_add(1, Ordering::Relaxed);
         let cache_path = dir_ref.join(format!("audio-{ts}-{pid}-{seq}.cache"));
 
-        let file = OpenOptions::new()
-            .read(true)
-            .write(true)
-            .create_new(true)
-            .open(&cache_path)?;
+        let mut options = OpenOptions::new();
+        options.read(true).write(true).create_new(true);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::OpenOptionsExt;
+            options.mode(0o600);
+        }
+        let file = options.open(&cache_path)?;
+        Ok((cache_path, file))
+    }
+
+    /// Decode directly into the seekable PCM cache on the caller's worker.
+    /// No full-length PCM vector is allocated. Partial files are owned by the
+    /// provider from creation and removed even on failure or cancellation.
+    pub fn decode_file(path: &Path, dir: &Path, cancelled: &AtomicBool) -> Result<Self> {
+        let (cache_path, file) = Self::create_cache(dir)?;
+        let mut cache = Self {
+            channels: 0,
+            sample_rate: 0,
+            bytes_per_sample: 2,
+            float_samples: false,
+            num_sample_frames: 0,
+            file: Arc::new(Mutex::new(Some(file))),
+            cache_path,
+            decoded_sample_frames: Arc::new(AtomicI64::new(0)),
+            cancelled: Arc::new(AtomicBool::new(false)),
+            decoder: None,
+        };
+        let (channels, rate, frames) = {
+            let mut guard = cache.file.lock();
+            let file = guard.as_mut().expect("newly created cache");
+            let mut sink = BufWriter::with_capacity(128 * 1024, file);
+            let mut bytes = Vec::new();
+            let decoded = SymphoniaAudioProvider::decode_track(path, None, |samples| {
+                if cancelled.load(Ordering::Relaxed) {
+                    return Err(AudioError::Provider("Audio load cancelled".into()));
+                }
+                bytes.clear();
+                bytes.extend(samples.iter().flat_map(|sample| sample.to_ne_bytes()));
+                sink.write_all(&bytes)?;
+                Ok(())
+            });
+            sink.flush()?;
+            #[cfg(not(target_os = "android"))]
+            let decoded = match decoded {
+                Err(AudioError::DataNotFound(_) | AudioError::Decode(_))
+                    if !cancelled.load(Ordering::Relaxed) && path.is_file() =>
+                {
+                    sink.get_mut().set_len(0)?;
+                    sink.seek(SeekFrom::Start(0))?;
+                    decode_ffmpeg_audio(path, &mut sink, cancelled)
+                }
+                other => other,
+            };
+            sink.flush()?;
+            decoded?
+        };
+        cache.channels = channels;
+        cache.sample_rate = rate;
+        cache.num_sample_frames = frames;
+        cache.decoded_sample_frames.store(frames, Ordering::Release);
+        Ok(cache)
+    }
+
+    /// Start caching `source` into a temporary file inside `dir` on a background thread.
+    pub fn new(source: Arc<dyn AudioProvider>, dir: impl AsRef<Path>) -> Result<Self> {
+        let (cache_path, file) = Self::create_cache(dir.as_ref())?;
 
         let channels = source.channels();
         let sample_rate = source.sample_rate();
@@ -1655,4 +1780,35 @@ pub fn open_audio_provider(path: impl AsRef<Path>) -> Result<Arc<dyn AudioProvid
 
     let symphonia = SymphoniaAudioProvider::open(path_ref)?;
     create_convert_audio_provider(Arc::new(symphonia))
+}
+
+#[cfg(test)]
+mod streamed_decode_tests {
+    use super::*;
+
+    #[test]
+    fn direct_file_cache_matches_decoded_pcm_and_cleans_up_on_cancel() {
+        let dir = tempfile::tempdir().unwrap();
+        let source = dir.path().join("source.wav");
+        let cache_dir = dir.path().join("cache");
+        save_audio_clip(&DummyAudioProvider::noise(), &source, 0, 125).unwrap();
+        let mem = SymphoniaAudioProvider::open(&source).unwrap();
+        let stop = AtomicBool::new(false);
+        let disk = HdCacheAudioProvider::decode_file(&source, &cache_dir, &stop).unwrap();
+        assert_eq!(mem.num_sample_frames(), disk.num_sample_frames());
+        assert_eq!(mem.channels(), disk.channels());
+        assert_eq!(mem.sample_rate(), disk.sample_rate());
+        let mut a = [0_i16; 256];
+        let mut b = [0_i16; 256];
+        for start in [1024, 0, 3000, mem.num_sample_frames() - 40] {
+            get_audio_i16(&mem, &mut a, start, 256);
+            get_audio_i16(&disk, &mut b, start, 256);
+            assert_eq!(a, b);
+        }
+        drop(disk);
+        assert_eq!(fs::read_dir(&cache_dir).unwrap().count(), 0);
+        stop.store(true, Ordering::Release);
+        assert!(HdCacheAudioProvider::decode_file(&source, &cache_dir, &stop).is_err());
+        assert_eq!(fs::read_dir(cache_dir).unwrap().count(), 0);
+    }
 }

@@ -85,8 +85,6 @@ def main():
     print(adb('install', str(apk)))
     shell('settings', 'put', 'secure', 'show_ime_with_hard_keyboard', '1')
     shell('ime', 'enable', IME)
-    shell('ime', 'set', IME)
-    assert 'SmokeIme' in shell('settings', 'get', 'secure', 'default_input_method')
     fixture = OUT / 'AegisubSample.ass'
     fixture.write_text(
         '[Script Info]\nScriptType: v4.00+\nPlayResX: 640\nPlayResY: 360\n'
@@ -110,11 +108,17 @@ def main():
     time.sleep(1)
     screen('01-edit')
     shell('input', 'tap', x, y)
+    wait('FOCUSED')
+    # GameActivity creates an input connection before egui has a text focus.
+    # Switch to the test IME only once the real field has accepted the tap.
+    shell('ime', 'set', IME)
+    assert 'SmokeIme' in shell('settings', 'get', 'secure', 'default_input_method')
     wait('IME_COMMIT')
     wait('SAF_SAVE')
     saved = shell('cat', '/sdcard/Download/' + fixture.name)
     assert '输入成功' in saved and 'shuru' not in saved
-    assert saved.count('输入成功') == 1 and '繁體' in saved and 'かな' in saved
+    assert saved.count('输入成功') == 1
+    assert '字幕验证 繁體 かな Android' in saved.replace('输入成功', '')
     (OUT / 'saved.ass').write_text(saved, encoding='utf-8')
     time.sleep(1)
     screen('02-grid')
