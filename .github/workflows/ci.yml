@@ -55,7 +55,15 @@ jobs:
       - name: Run all unit and integration tests
         env:
           AEGISUB_REQUIRE_LIBASS: "1"
+          AEGISUB_DISPATCH_REPORT: ${{ github.workspace }}/dispatch.tsv
         run: cargo test --workspace --all-targets --no-fail-fast
+      - name: Upload command dispatch observations
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: command-dispatch
+          path: dispatch.tsv
+          if-no-files-found: error
       - name: Run Clippy
         if: "!cancelled()"
         run: cargo clippy --workspace --all-targets --no-deps
