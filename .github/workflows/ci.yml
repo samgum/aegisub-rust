@@ -48,7 +48,7 @@ jobs:
       - uses: Swatinem/rust-cache@v2
 
       - name: Run full workspace unit & integration tests
-        run: cargo test --workspace --all-targets
+        run: cargo test --workspace --all-targets --no-fail-fast
 
       - name: Build release binaries (GUI + CLI/MCP)
         run: cargo build --release -p aegisub-app -p aegisub-cli
@@ -75,7 +75,7 @@ jobs:
       - uses: Swatinem/rust-cache@v2
 
       - name: Run full workspace unit & integration tests
-        run: cargo test --workspace --all-targets
+        run: cargo test --workspace --all-targets --no-fail-fast
 
       - name: Build release binaries (GUI + CLI/MCP)
         run: cargo build --release -p aegisub-app -p aegisub-cli

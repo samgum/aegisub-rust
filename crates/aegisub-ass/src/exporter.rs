@@ -217,7 +217,7 @@ impl AssTransformFramerateFilter {
         let new_end = self.input.time_at_frame(frame + 1, TimeMode::Exact);
         let new_dur = new_end - new_start;
 
-        (new_start as f64 + new_dur as f64 * dist) as i32
+        (new_start as f64 + new_dur as f64 * dist).round() as i32
     }
 
     /// Transform all dialogue lines and timing override tags in `subs`.
