@@ -28,7 +28,7 @@ Linux 作业执行 `bash crates/aegisub-collab/tests/interop.sh`。脚本在运�
 
 - 对已有 UID 的插入，[上游文档应用逻辑](https://github.com/samgum/Aegisub/blob/17f9fbf/src/collab_state.cpp#L477-L501)会更新原行所有字段并保留原位置，原 Rust 逻辑直接跳过。现在接收已提交操作时原位替换。参与者提交提案仍需通过原有新增权限检查，原位更新还须通过全字段编辑权限、行锁及冲突校验。撤销恢复原值。先删除再插入的正常移动仍按插入锚点处理。
 - 扩展的管道样例由上游 C++ 生成已有 UID 的插入，将不同锚点、角色和边距写入测试文档，验证行序及字段后传回 Rust，对照文档散列和控制器修订号。
-- 控制器新增 `set_line_locks`、`line_lock_owner` 和 `document_synced`。参与者发出 `lock_req` 后等主持人广播 `room_state` 才显示锁。Rust 双控制器测试包含同步前拒绝锁定、成员加锁和释放、主持人覆盖、只读角色、退出清空待发消息与锁。新增用例的运行结果应查阅包含这些改动的后续 CI。
+- 控制器新增 `set_line_locks`、`line_lock_owner` 和 `document_synced`。参与者发出 `lock_req` 后等主持人广播 `room_state` 才显示锁。Rust 双控制器测试包含同步前拒绝锁定、成员加锁和释放、主持人加锁、只读角色、退出清空待发消息与锁。[7d8477b 的 Linux 作业](https://github.com/samgum/aegisub-rust/actions/runs/52189630388/job/161386029647)明确记录双控制器锁定释放、重复 UID 更新与权限测试和扩展版 C++ 互操作均通过。该轮 Linux、Windows、Android 作业均成功，macOS 按配置跳过。
 
 ## 尚未覆盖
 

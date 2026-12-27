@@ -266,12 +266,16 @@ impl DummyAudioProvider {
             return None;
         }
         let noise = uri.contains(":noise?");
+        let frames = uri.split_once('?').and_then(|(_,params)| params.split('&')
+            .find_map(|part| part.strip_prefix("ln=")?.parse::<i64>().ok()))
+            .filter(|&frames| frames>0 && frames<=i64::MAX/1000)
+            .unwrap_or(DUMMY_AUDIO_FRAMES);
         Some(Self {
             noise,
             channels: 1,
             sample_rate: 44100,
             bytes_per_sample: 2,
-            num_sample_frames: DUMMY_AUDIO_FRAMES,
+            num_sample_frames: frames,
         })
     }
 

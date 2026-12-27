@@ -1789,6 +1789,8 @@ impl eframe::App for AegisubApp {
                 let top_h = (space.height()
                     * ratio.unwrap_or(if mode == DisplayMode::SubsOnly {
                         0.27
+                    } else if mode.shows_audio() && space.height() < 780.0 {
+                        0.63
                     } else {
                         0.56
                     }))

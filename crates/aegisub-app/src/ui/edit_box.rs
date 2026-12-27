@@ -402,6 +402,10 @@ pub fn show_edit_box(
 
     // Row 2: Layer, Start, End, Duration, Margins, Time/Frame toggle
     ui.horizontal_wrapped(|ui| {
+        if !touch_friendly && ui.available_width()<720.0 {
+            ui.spacing_mut().item_spacing.x=2.0;
+            ui.spacing_mut().interact_size.x=32.0;
+        }
         ui.label(tr("L:"));
         if ui
             .add(egui::DragValue::new(&mut layer).range(0..=999).speed(0.2))
@@ -413,8 +417,7 @@ pub fn show_edit_box(
         ui.label(tr("Start:"));
         let start_resp =
             ui.add(egui::TextEdit::singleline(&mut state.start_buf).font(egui::TextStyle::Monospace).desired_width(92.0));
-        if start_resp.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter))
-            || start_resp.lost_focus()
+        if start_resp.lost_focus()
         {
             if state.by_frame && ctx.video.is_loaded() {
                 if let Ok(f) = state.start_buf.trim().parse::<i32>() {

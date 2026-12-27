@@ -512,7 +512,10 @@ pub fn show_audio_box(
             painter.vline(x, ruler.y_range(),Stroke::new(1.0,Color32::from_rgb(80,142,220)));
             let t = if step < 1000 { format!("{:.1}",tick as f64/1000.0) }
                 else { format!("{:02}:{:02}",tick/60000,(tick/1000)%60) };
-            painter.text(Pos2::new(x+3.0,ruler.center().y),egui::Align2::LEFT_CENTER,t,FontId::monospace(12.0),Color32::LIGHT_BLUE);
+            let label=painter.layout_no_wrap(t,FontId::monospace(12.0),Color32::LIGHT_BLUE);
+            if x>=ruler.left() && x+label.size().x+4.0<=ruler.right() {
+                painter.galley(Pos2::new(x+3.0,ruler.center().y-label.size().y/2.0),label,Color32::LIGHT_BLUE);
+            }
             let Some(next) = tick.checked_add(step) else {break};
             tick = next;
         }

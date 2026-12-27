@@ -1098,7 +1098,8 @@ fn show_ai_timing_dialog(
                             .iter()
                             .find(|(c, _)| *c == st.tm_language_code)
                             .map(|(_, l)| *l)
-                            .unwrap_or("Auto-detect"),
+                            .map(tr)
+                            .unwrap_or_else(||tr("Auto-detect")),
                     )
                     .show_ui(ui, |ui| {
                         for &(code, lbl) in TIMING_LANGUAGES {

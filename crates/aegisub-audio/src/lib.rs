@@ -276,6 +276,8 @@ mod tests {
     // 2. lagi_audio::dummy_noise
     #[test]
     fn lagi_audio_dummy_noise() {
+        let short=DummyAudioProvider::open("dummy-audio:noise?sr=44100&ln=2116800").unwrap();
+        assert_eq!(short.num_sample_frames(),2116800);
         let provider = DummyAudioProvider::open("dummy-audio:noise?").unwrap();
         let mut buff = [0u8; 1024];
         provider.get_audio(&mut buff, 12356, 512);
