@@ -33,6 +33,24 @@ Add-Type @"
 using System;
 using System.Runtime.InteropServices;
 public class ReferenceWindow {
+    private delegate bool EnumCallback(IntPtr hwnd,IntPtr lParam);
+    [DllImport("user32.dll")] static extern bool EnumWindows(EnumCallback callback,IntPtr param);
+    [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr hwnd,out uint pid);
+    [DllImport("user32.dll",CharSet=CharSet.Unicode)] static extern int GetWindowText(IntPtr h,System.Text.StringBuilder text,int max);
+    public static IntPtr Find(uint id) {
+        var match=IntPtr.Zero;
+        EnumWindows((h,l)=>{
+            uint pid;
+            GetWindowThreadProcessId(h,out pid);
+            if(pid!=id) return true;
+            var s=new System.Text.StringBuilder(512);
+            GetWindowText(h,s,512);
+            if(s.ToString().Contains("harbour.ass")) {match=h;return false;}
+            if(s.ToString().Contains("Aegisub")) match=h;
+            return true;
+        },IntPtr.Zero);
+        return match;
+    }
     [DllImport("user32.dll")] public static extern bool PrintWindow(IntPtr h,IntPtr dc,uint flags);
     [DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr h,int state);
     [DllImport("user32.dll")] public static extern bool MoveWindow(IntPtr h,int x,int y,int w,int height,bool repaint);
@@ -45,10 +63,10 @@ try {
         Start-Sleep -Milliseconds 500
         $proc.Refresh()
         if ($proc.HasExited) { throw "Exited with $($proc.ExitCode)" }
-        if ($proc.MainWindowHandle -ne 0) { break }
+        $hwnd = [ReferenceWindow]::Find($proc.Id)
+        if ($hwnd -ne [IntPtr]::Zero -and $i -gt 10) { break }
     }
-    $hwnd = $proc.MainWindowHandle
-    if (!$hwnd) { throw 'Upstream did not initialize a main window' }
+    if ($hwnd -eq [IntPtr]::Zero) { throw 'Upstream did not initialize a main window' }
     [void][ReferenceWindow]::ShowWindow($hwnd, 9)
     [void][ReferenceWindow]::MoveWindow($hwnd,0,0,1680,1050,$true)
     Start-Sleep -Seconds 5
