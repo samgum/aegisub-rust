@@ -64,6 +64,24 @@ fn prepare(ctx: &mut AppContext, name: &str, dir: &Path) {
         ctx.visual_tool
             .set_tool(aegisub_video::VisualToolKind::VectorClip);
     }
+    if name == "video/tool/vclip/drag" {
+        ctx.visual_tool
+            .set_vector_clip_subtool(aegisub_video::VectorClipSubtool::Line);
+    }
+    if matches!(name, "am/reload" | "am/reload/autoload") {
+        ctx.automation.add_autoload_dir(dir);
+    }
+    if matches!(name, "audio/open/video" | "subtitle/open/video") {
+        let filename = if name == "audio/open/video" {
+            "audio.mp4"
+        } else {
+            "tracks.mkv"
+        };
+        let path = dir.join(filename);
+        if path.exists() {
+            ctx.load_video(path.to_str().unwrap()).unwrap();
+        }
+    }
     if let Some(rest) = name.strip_prefix("recent/") {
         if let Some((kind, index)) = rest.split_once('/') {
             let i: usize = index.parse().unwrap();
@@ -158,6 +176,39 @@ fn dispatch_all_builtins_and_verify_every_recent_target() {
         .unwrap()
         .save(&dir.join("times.txt"), 120)
         .unwrap();
+    std::fs::write(dir.join("audit.lua"),"script_name='Audit'\naegisub.register_macro('Audit', 'probe', function(subs,sel) return sel end)").unwrap();
+    #[cfg(target_os = "linux")]
+    if std::env::var_os("GITHUB_ACTIONS").is_some() {
+        for ext in ["audio.mp4", "tracks.mkv"] {
+            let mut cmd = std::process::Command::new("ffmpeg");
+            cmd.current_dir(dir).args([
+                "-nostdin",
+                "-v",
+                "error",
+                "-f",
+                "lavfi",
+                "-i",
+                "testsrc2=size=160x90:rate=24",
+            ]);
+            if ext == "audio.mp4" {
+                cmd.args([
+                    "-f",
+                    "lavfi",
+                    "-i",
+                    "anullsrc=cl=mono:r=44100",
+                    "-c:a",
+                    "aac",
+                ]);
+            } else {
+                cmd.args(["-i", "test.ass", "-c:s", "ass"]);
+            }
+            assert!(cmd
+                .args(["-t", "1", "-c:v", "libx264", ext])
+                .status()
+                .unwrap()
+                .success());
+        }
+    }
     let reg = CommandRegistry::with_builtins();
     let mut names = reg.all_names();
     names.sort_unstable();
@@ -167,6 +218,7 @@ fn dispatch_all_builtins_and_verify_every_recent_target() {
         let mut ctx = AppContext::new_headless();
         prepare(&mut ctx, name, dir);
         let before = state(&ctx);
+        let macros = ctx.automation.all_macros().len();
         let enabled = reg.validate(name, &ctx);
         let result = reg.execute(name, &mut ctx);
         let observation =
@@ -185,6 +237,17 @@ fn dispatch_all_builtins_and_verify_every_recent_target() {
                 }
                 recent += 1;
                 "recent-target-verified"
+            } else if matches!(name, "am/reload" | "am/reload/autoload") {
+                assert_eq!(ctx.automation.all_macros().len(), macros + 1);
+                "autoload-verified"
+            } else if dir.join("tracks.mkv").exists() && name == "subtitle/open/video" {
+                assert!(enabled && result.is_ok(), "{result:?}");
+                assert!(ctx.subs.file().events[0].text.contains("渡船"));
+                "embedded-subtitles-verified"
+            } else if dir.join("audio.mp4").exists() && name == "audio/open/video" {
+                assert!(enabled && result.is_ok(), "{result:?}");
+                assert!(ctx.audio.duration_ms() < 2000 && ctx.audio.duration_ms() > 500);
+                "embedded-audio-verified"
             } else if name.starts_with("recent/") {
                 "menu-group"
             } else if !enabled {

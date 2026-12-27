@@ -1193,6 +1193,9 @@ impl AegisubAppState {
         }
         match self.registry.execute(name, &mut self.ctx) {
             Ok(()) => {
+                if matches!(name, "am/reload" | "am/reload/autoload") {
+                    self.registry.register_lua_macros(&self.ctx.automation);
+                }
                 self.ensure_audio_player_synced();
                 match name {
                     "video/play" => {
@@ -1386,6 +1389,7 @@ impl AegisubApp {
             if let Some(storage) = cc.storage {
                 crate::profile::restore(&mut state, storage);
             }
+            crate::profile::load_automation_paths(&mut state);
             state.bridge_handler.set_egui_ctx(cc.egui_ctx.clone());
             state.start_control_bridge_if_enabled();
         }
@@ -1583,7 +1587,17 @@ impl eframe::App for AegisubApp {
                                 )
                                 .clicked()
                             {
-                                pending_cmd = Some(cmd_name.clone());
+                                pending_cmd = Some(
+                                    if cmd_name == "am/meta" && ui.input(|i| i.modifiers.command) {
+                                        if ui.input(|i| i.modifiers.shift) {
+                                            "am/reload".to_owned()
+                                        } else {
+                                            "am/reload/autoload".to_owned()
+                                        }
+                                    } else {
+                                        cmd_name.clone()
+                                    },
+                                );
                             }
                         }
                     }

@@ -72,6 +72,35 @@ pub(crate) fn save(state: &AegisubAppState, storage: &mut dyn Storage) {
     }
 }
 
+/// Only read configured absolute locations. Never search a subtitle's working directory.
+pub(crate) fn load_automation_paths(state: &mut AegisubAppState) {
+    let ctx = &mut state.ctx;
+    for (key, is_auto) in [
+        ("Path/Automation/Include", false),
+        ("Path/Automation/Autoload", true),
+    ] {
+        for entry in ctx
+            .options
+            .get_string(key)
+            .unwrap_or_default()
+            .split('|')
+            .map(str::trim)
+        {
+            let dir = ctx.paths.decode(entry);
+            if !dir.is_absolute() || !dir.is_dir() {
+                continue;
+            }
+            if is_auto {
+                ctx.automation.add_autoload_dir(dir);
+            } else {
+                ctx.automation.add_include_path(dir);
+            }
+        }
+    }
+    ctx.automation.scan_autoload_dirs();
+    state.registry.register_lua_macros(&ctx.automation);
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -111,4 +140,22 @@ mod tests {
         );
         assert_eq!(second.ctx.mru.get_entry("Subtitle", 0).unwrap(), "字幕.ass");
     }
+}
+
+#[test]
+fn autoload_command_refreshes_menu_after_a_script_is_added_or_removed() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut state = AegisubAppState::new_headless();
+    state
+        .ctx
+        .set_string_option("Path/Automation/Autoload", dir.path().to_string_lossy());
+    load_automation_paths(&mut state);
+    let before = state.registry.lua_macro_names().len();
+    let file = dir.path().join("dispatch.lua");
+    std::fs::write(&file,"script_name='Dispatch'\naegisub.register_macro('Dispatch', 'test', function(subs,sel) return sel end)").unwrap();
+    state.execute_command("am/reload/autoload");
+    assert_eq!(state.registry.lua_macro_names().len(), before + 1);
+    std::fs::remove_file(file).unwrap();
+    state.execute_command("am/reload");
+    assert_eq!(state.registry.lua_macro_names().len(), before);
 }
