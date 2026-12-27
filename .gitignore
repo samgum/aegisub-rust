@@ -3,6 +3,7 @@ Cargo.lock
 **/*.rs.bk
 *.pdb
 *.log
+!tests/fixtures/keyframe/x264.log
 *.swp
 .DS_Store
 Thumbs.db

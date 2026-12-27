@@ -1233,15 +1233,35 @@ impl Parser {
 
     fn parse_return(&mut self) -> Result<Stmt> {
         self.expect(TokenKind::Return)?;
-        if matches!(
-            self.cur().kind,
-            TokenKind::Newline
-                | TokenKind::Dedent
-                | TokenKind::Semi
-                | TokenKind::Eof
-                | TokenKind::If
-                | TokenKind::Unless
-        ) {
+        let is_postfix_if = matches!(self.cur().kind, TokenKind::If | TokenKind::Unless) && {
+            // Distinguish bare `return if cond` (postfix) from `return if cond then a else b`
+            // or multi-line `return if cond\n  a`: scan ahead to the end of the line.
+            let mut look = 1usize;
+            let mut is_if_expr = false;
+            loop {
+                match self.peek(look).kind {
+                    TokenKind::Then => {
+                        is_if_expr = true;
+                        break;
+                    }
+                    TokenKind::Indent => {
+                        is_if_expr = true;
+                        break;
+                    }
+                    TokenKind::Newline | TokenKind::Dedent | TokenKind::Semi | TokenKind::Eof => {
+                        break;
+                    }
+                    _ => look += 1,
+                }
+            }
+            !is_if_expr
+        };
+        if is_postfix_if
+            || matches!(
+                self.cur().kind,
+                TokenKind::Newline | TokenKind::Dedent | TokenKind::Semi | TokenKind::Eof
+            )
+        {
             return Ok(Stmt::Return(Vec::new()));
         }
         let first = self.parse_expr(true)?;
@@ -1653,9 +1673,7 @@ impl Parser {
             | TokenKind::Not
             | TokenKind::Tilde
             | TokenKind::Arrow
-            | TokenKind::FatArrow
-            | TokenKind::If
-            | TokenKind::Unless => true,
+            | TokenKind::FatArrow => true,
             // `f -1` (unary minus attached to operand) is a call arg; `a - b` is subtraction
             TokenKind::Minus => !self.peek(1).space_before,
             _ => false,
