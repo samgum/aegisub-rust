@@ -20,8 +20,17 @@ Linux 作业执行 `bash crates/aegisub-collab/tests/interop.sh`。脚本在运�
 2. `tests/upstream_peer.cpp` 通过标准输入接收帧，调用上游解码、解压、反序列化、`ApplyFullSnapshotToAssFile`、`ApplyOpsToAssFile` 和 `CaptureShadow`。核对应用后的文档散列与同步数据，并用上游 `ComputeInverseOps` 生成撤销批次。
 3. C++ 端发回新快照、撤销批次、短聊天和成员状态。Rust 独立解码，同时由 `CollabController::handle_binary_frame` 接收。检查还原后的完整数据结构、修订号、角色权限、锁所有者，以及是否意外请求重新同步。子进程之间用 Base64URL 做管道分隔，应用层字节沿用双方正式接口。
 
+## 验证记录
+
+[e974cf3 的 Linux 作业](https://github.com/samgum/aegisub-rust/actions/runs/52188429183/job/161382192430)在“Exchange encrypted frames and subtitle operations with pinned SGMY C++”步骤成功完成上述双向检查。该轮全量测试另有打轴与 TTML 两项失败，不能据此标记全套 CI 通过。[8665f1e 的后续作业](https://github.com/samgum/aegisub-rust/actions/runs/52188883170)也通过了同一步骤。
+
+## 重复插入与行锁
+
+- 对已有 UID 的插入，[上游文档应用逻辑](https://github.com/samgum/Aegisub/blob/17f9fbf/src/collab_state.cpp#L477-L501)会更新原行所有字段并保留原位置，原 Rust 逻辑直接跳过。现在接收已提交操作时原位替换。参与者提交提案仍需通过原有新增权限检查，原位更新还须通过全字段编辑权限、行锁及冲突校验。撤销恢复原值。先删除再插入的正常移动仍按插入锚点处理。
+- 扩展的管道样例由上游 C++ 生成已有 UID 的插入，将不同锚点、角色和边距写入测试文档，验证行序及字段后传回 Rust，对照文档散列和控制器修订号。
+- 控制器新增 `set_line_locks`、`line_lock_owner` 和 `document_synced`。参与者发出 `lock_req` 后等主持人广播 `room_state` 才显示锁。Rust 双控制器测试包含同步前拒绝锁定、成员加锁和释放、主持人覆盖、只读角色、退出清空待发消息与锁。新增用例的运行结果应查阅包含这些改动的后续 CI。
+
 ## 尚未覆盖
 
 - 这是数据层和 Rust 控制器的互操作检查。C++ 适配器直接调用上游函数，未启动 wxWidgets 控制器。没有验证两套真实 GUI 的跨设备登录、邀请服务、长连接断线重连、主机迁移或并发编辑体验。
-- 上游在处理已存在 UID 的重复插入时更新原行，Rust `apply_ops` 目前跳过。当前互操作样例使用唯一插入 UID，未覆盖重复插入。协议字段相同不足以断言覆盖所有异常输入。
-- 上游包含 `update_room_policy`、`transfer_host` 等控制请求。当前 Rust 控制器启动时可设置房间策略，未找到与上游完全对应的运行时控制消息发送方法。锁定请求的接收逻辑存在，界面主动发起、强制解锁与跨端结果仍需验证。
+- 上游包含 `update_room_policy`、`transfer_host` 等控制请求。当前 Rust 控制器启动时可设置房间策略，未找到与上游完全对应的运行时控制消息发送方法。完整 GUI 与原版 GUI 间的主动加锁和跨端释放仍需实机验证。

@@ -33,7 +33,7 @@
 
 ## 运行记录
 
-提交 `ebdbc93` 的 [Linux 工作区测试](https://github.com/samgum/aegisub-rust/actions/runs/52188107349/job/161381163593) 和 [Windows 工作区测试](https://github.com/samgum/aegisub-rust/actions/runs/52188107349/job/161381163714) 均通过，Linux 另通过 Clippy。FFmpeg 和 Python 独立读取用例仅在 Linux 执行。此记录覆盖上表的磁盘、双轨、元数据和编码用例。帧与 tick 时间基另有后续测试。
+提交 `ebdbc93` 的 [Linux 工作区测试](https://github.com/samgum/aegisub-rust/actions/runs/52188107349/job/161381163593) 和 [Windows 工作区测试](https://github.com/samgum/aegisub-rust/actions/runs/52188107349/job/161381163714) 均通过，Linux 另通过 Clippy。FFmpeg 和 Python 独立读取用例仅在 Linux 执行。此记录覆盖上表的磁盘、双轨、元数据和编码用例。帧与 tick 时间基的首轮检查误用了厘秒舍入值，后改为比较原始毫秒并断言导出时间值。提交 `8665f1e` 的 [Linux 测试](https://github.com/samgum/aegisub-rust/actions/runs/52188883170/job/161383635304) 与 [Windows 测试](https://github.com/samgum/aegisub-rust/actions/runs/52188883170/job/161383635593) 均通过，还覆盖了防止有损覆盖和 UTF-16 XML 往返。
 
 ## 证据边界
 

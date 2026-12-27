@@ -449,6 +449,9 @@ pub fn ass_file_to_shadow(file: &AssFile) -> DocumentShadow {
             },
         );
     }
+    sh.extradata=file.extradata.iter().map(|e| aegisub_collab::ExtradataEntry {
+        id:e.id, key:e.key.clone(), value:e.value.clone()
+    }).collect();
     sh.next_extradata_id = file.next_extradata_id;
     sh
 }
@@ -1326,6 +1329,7 @@ fn show_collab_host_dialog(
             }
         });
     if start {
+        crate::live_document::assign_ids(ctx.subs.file_mut(), &mut aegisub_collab::SyncUidGenerator::new(1));
         let shadow = ass_file_to_shadow(ctx.subs.file());
         if st.collab_is_relay {
             collab.start_relay_host(
@@ -1408,7 +1412,10 @@ fn show_collab_join_dialog(
                 ui.label(tr("Join Password (optional):"));
                 ui.add(egui::TextEdit::singleline(&mut st.collab_join_pass).password(true));
             });
-            if ui.button(tr("Join")).clicked() {
+            if ctx.subs.is_modified() {
+                ui.label(tr("Save your current project before joining."));
+            }
+            if ui.add_enabled(!ctx.subs.is_modified(),egui::Button::new(tr("Join"))).clicked() {
                 join = true;
             }
             if !st.collab_status.is_empty() {

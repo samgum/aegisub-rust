@@ -399,6 +399,16 @@ impl CollabController {
         &self.engine
     }
 
+    /// A host starts with its own document. A joining editor must first
+    /// receive the host snapshot before turning local edits into proposals.
+    pub fn document_synced(&self) -> bool {
+        self.document_synced
+    }
+
+    pub fn line_lock_owner(&self, uid: u64) -> Option<u32> {
+        self.engine.line_locks.get(&uid).copied().filter(|&id| id != 0)
+    }
+
     pub fn shadow(&self) -> &DocumentShadow {
         &self.engine.shadow
     }
@@ -694,6 +704,7 @@ impl CollabController {
         self.peer_reconnect_token.clear();
         self.lan_host.clear();
         self.members.clear();
+        self.outgoing.clear();
         self.engine.line_locks.clear();
         self.engine.rev_history.clear();
         self.engine.rev = 0;
@@ -1603,7 +1614,7 @@ impl CollabController {
                 let Some(member) = self.members.get(&from_peer) else {
                     return;
                 };
-                if (member.perm_mask & PERM_LOCK_LINES) == 0 {
+                if member.pending_approval || (member.perm_mask & PERM_LOCK_LINES) == 0 {
                     return;
                 }
                 let actor = member.identity();
@@ -1611,7 +1622,7 @@ impl CollabController {
                 if let Some(uids) = msg.get("uids").and_then(Value::as_array) {
                     for u in uids {
                         let uid = u.as_str().and_then(|s| s.parse::<u64>().ok()).unwrap_or(0);
-                        if uid == 0 {
+                        if uid == 0 || (lock && !self.engine.shadow.lines.contains_key(&uid)) {
                             continue;
                         }
                         if lock {
@@ -1747,6 +1758,56 @@ impl CollabController {
     }
 
     // --- Local Actions ---
+
+    /// Request the selected line locks, or release them. On peers the host's
+    /// room_state reply remains authoritative; no optimistic local lock is set.
+    pub fn set_line_locks(&mut self, uids: &[u64], lock: bool) -> Result<(), String> {
+        if !self.document_synced || self.state != ConnectionState::Connected || self.self_peer_id == 0 {
+            return Err("Waiting for the collaboration document".into());
+        }
+        if !self.is_host() && self.self_perm_mask() & PERM_LOCK_LINES == 0 {
+            return Err("You do not have permission to lock lines.".into());
+        }
+        let mut seen = std::collections::HashSet::new();
+        let targets: Vec<_> = uids.iter().copied().filter(|&uid| {
+            uid != 0
+                && seen.insert(uid)
+                && if lock { self.engine.shadow.lines.contains_key(&uid) }
+                   else { self.engine.line_locks.contains_key(&uid) }
+        }).collect();
+        if targets.is_empty() {
+            return Err("No matching subtitle lines".into());
+        }
+        if targets.iter().any(|&uid| !self.can_peer_modify_line(self.self_peer_id, uid)) {
+            return Err("Line is locked by another collaborator".into());
+        }
+        if self.is_host() {
+            let actor = PeerIdentity {
+                peer_id: self.self_peer_id,
+                role: Role::Host,
+                perm_mask: PERM_ALL,
+                is_host: true,
+                pending_approval: false,
+            };
+            for uid in targets {
+                if lock {
+                    self.engine.lock_line(uid, &actor);
+                } else {
+                    self.engine.unlock_line(uid, &actor);
+                }
+            }
+            self.broadcast_room_state();
+            self.emit_ui(CollabUiEvent::PresenceChanged);
+        } else {
+            if self.host_peer_id == 0 {
+                return Err("Waiting for the room host".into());
+            }
+            let ids: Vec<_> = targets.iter().map(u64::to_string).collect();
+            let request = json!({"t": "lock_req", "lock": lock, "uids": ids});
+            self.send_app_message(self.host_peer_id, &request, false, false);
+        }
+        Ok(())
+    }
 
     /// Submits local edits (diffed from `next_shadow` against current shadow) to the session.
     /// Returns `Err(reason)` if blocked locally by role permissions or mandatory line locks.
@@ -2629,6 +2690,46 @@ mod tests {
             compute_document_hash(peer.shadow()),
             compute_document_hash(host.shadow())
         );
+    }
+
+    #[test]
+    fn lock_request_waits_for_host_and_release_reaches_both_controllers() {
+        let (mut host, _host_ui) = CollabController::new("Alice");
+        let (mut peer, _peer_ui) = CollabController::new("Bob");
+        host.start_lan_host("Test", "127.0.0.1", 36921, RoomPolicy::default(), sample_doc());
+        assert!(host.document_synced());
+        peer.start_lan_peer("127.0.0.1", 36921, "Bob", host.room_key().copied(), None).unwrap();
+        assert!(!peer.document_synced());
+        assert!(peer.set_line_locks(&[101], true).is_err());
+        host.on_lan_peer_connected(2);
+        peer.on_transport_connected();
+        pump_lan_exchange(&mut host, &mut peer, 2, 1000);
+        assert!(peer.document_synced());
+
+        peer.set_line_locks(&[0, 101, 101], true).unwrap();
+        assert_eq!(peer.line_lock_owner(101), None);
+        pump_lan_exchange(&mut host, &mut peer, 2, 1001);
+        assert_eq!(host.line_lock_owner(101), Some(2));
+        assert_eq!(peer.line_lock_owner(101), Some(2));
+        peer.set_line_locks(&[101], false).unwrap();
+        pump_lan_exchange(&mut host, &mut peer, 2, 1002);
+        assert_eq!(host.line_lock_owner(101), None);
+        assert_eq!(peer.line_lock_owner(101), None);
+
+        host.set_line_locks(&[101], true).unwrap();
+        pump_lan_exchange(&mut host, &mut peer, 2, 1003);
+        assert_eq!(peer.line_lock_owner(101), Some(1));
+        assert!(peer.set_line_locks(&[101], false).is_err());
+        host.set_line_locks(&[101], false).unwrap();
+        host.set_member_role_and_perms(2, Role::Viewer, PERM_NONE);
+        pump_lan_exchange(&mut host, &mut peer, 2, 1004);
+        assert_eq!(peer.line_lock_owner(101), None);
+        assert!(peer.set_line_locks(&[101], true).is_err());
+        host.set_line_locks(&[101], true).unwrap();
+        host.leave("");
+        assert!(!host.document_synced());
+        assert!(host.drain_outgoing().is_empty());
+        assert_eq!(host.line_lock_owner(101), None);
     }
 
     #[test]

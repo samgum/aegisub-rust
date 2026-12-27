@@ -146,6 +146,28 @@ void exercise() {
     locks.push_back(std::move(lock));
     room["locks"] = std::move(locks);
     send(*key, sequence + 3, true, room);
+
+    // A repeated UID updates the existing row even if the anchor differs.
+    SyncOp repeated;
+    repeated.kind = SyncOpKind::LineInsert;
+    repeated.uid = before.line_order.at(0);
+    repeated.after_uid = before.line_order.at(1);
+    repeated.line = before.lines.at(repeated.uid);
+    repeated.line.margin = {7, 8, 9};
+    repeated.line.actor = "美咲";
+    repeated.line.text = "原位更新 " + std::string(640, 'x');
+    ApplyOpsToAssFile(document, shadow, {repeated});
+    auto replaced = CaptureShadow(document);
+    require(replaced.line_order == before.line_order, "duplicate UID order");
+    require(replaced.lines.at(repeated.uid) == repeated.line, "duplicate UID fields");
+    json::Object update;
+    update["t"] = "op_commit";
+    update["host_epoch"] = 1;
+    update["rev"] = 4;
+    update["author_id"] = int64_t(peer);
+    update["ops"] = SerializeOps({repeated});
+    update["hash"] = ComputeDocumentHash(replaced);
+    send(*key, sequence + 4, true, update);
 }
 }
 

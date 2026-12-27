@@ -10,6 +10,7 @@ pub mod app;
 pub mod async_jobs;
 pub mod bridge;
 mod fonts;
+mod live_document;
 mod media_audio;
 mod media_index;
 #[cfg(feature = "desktop")]

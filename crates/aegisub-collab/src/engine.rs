@@ -333,6 +333,23 @@ pub fn validate_ops_against_policy_and_locks(
     Ok(())
 }
 
+/// Preserve the original insertion permission check and additionally enforce
+/// field permissions and line ownership for updates to existing UIDs.
+fn checked_proposal<'a>(
+    shadow: &DocumentShadow,
+    member: &PeerIdentity,
+    policy: &RoomPolicy,
+    locks: &HashMap<u64, u32>,
+    ops: &'a [SyncOp],
+) -> Result<std::borrow::Cow<'a, [SyncOp]>, String> {
+    validate_ops_against_policy_and_locks(member, policy, locks, ops)?;
+    let normalized = crate::state::normalize_reinserts(shadow, ops);
+    if matches!(&normalized, std::borrow::Cow::Owned(_)) {
+        validate_ops_against_policy_and_locks(member, policy, locks, &normalized)?;
+    }
+    Ok(normalized)
+}
+
 /// Evaluates a peer's proposed operations with full field-level 3-way merge & conflict detection.
 #[allow(clippy::too_many_arguments)]
 pub fn resolve_proposal_with_3way_merge(
@@ -352,13 +369,15 @@ pub fn resolve_proposal_with_3way_merge(
     }
 
     // Step 1: Mandatory permission & line-lock enforcement
-    if let Err(reason) = validate_ops_against_policy_and_locks(proposer, policy, line_locks, proposed_ops)
-    {
-        res.accepted = false;
-        res.conflict_kind = ConflictKind::PermissionOrLockDenied;
-        res.reason = reason;
-        return res;
-    }
+    let normalized = match checked_proposal(current_shadow, proposer, policy, line_locks, proposed_ops) {
+        Ok(ops) => ops,
+        Err(reason) => {
+            res.conflict_kind = ConflictKind::PermissionOrLockDenied;
+            res.reason = reason;
+            return res;
+        }
+    };
+    let proposed_ops = normalized.as_ref();
 
     // Step 2: Fast-path when client is up-to-date (or legacy client with base_rev == 0)
     if base_rev == 0 || base_rev >= current_rev {
@@ -656,7 +675,7 @@ impl CollabEngine {
         member: &PeerIdentity,
         ops: &[SyncOp],
     ) -> Result<(), String> {
-        validate_ops_against_policy_and_locks(member, &self.policy, &self.line_locks, ops)
+        checked_proposal(&self.shadow, member, &self.policy, &self.line_locks, ops).map(|_| ())
     }
 
     /// Resolves a proposal without mutating the engine state.
@@ -1173,6 +1192,39 @@ mod tests {
             field_mask: mask,
             line: snap,
         }
+    }
+
+    #[test]
+    fn existing_uid_insert_is_a_full_update_without_reordering_or_bypassing_locks() {
+        let mut host = make_test_engine();
+        let original = host.shadow.clone();
+        let editor = make_peer(2, Role::Editor, false, false);
+        let timer = make_peer(3, Role::Timer, false, false);
+        let line = DialogueSnapshot {
+            uid: 101,
+            actor: "Updated".into(),
+            margin: [7, 8, 9],
+            text: "修改".into(),
+            ..Default::default()
+        };
+        let ops = [SyncOp::LineInsert { uid: 101, after_uid: 102, line: line.clone() }];
+        assert!(!host.submit_proposal(&timer, 1, &ops).accepted);
+        host.line_locks.insert(101, timer.peer_id);
+        assert!(!host.submit_proposal(&editor, 1, &ops).accepted);
+        assert_eq!(host.shadow, original);
+        host.line_locks.clear();
+        assert!(host.submit_proposal(&editor, 1, &ops).accepted);
+        assert_eq!(host.shadow.lines[&101], line);
+        assert_eq!(host.shadow.line_order, original.line_order);
+
+        let inverse = crate::state::compute_inverse_ops(&original, &ops);
+        apply_ops(&mut host.shadow, &inverse);
+        assert_eq!(host.shadow, original);
+        let move_ops = [SyncOp::LineDelete { uid: 101 }, ops[0].clone()];
+        assert!(host.submit_proposal(&editor, 2, &move_ops).accepted);
+        assert_eq!(host.shadow.line_order, vec![102, 101]);
+        apply_ops(&mut host.shadow, &crate::state::compute_inverse_ops(&original, &move_ops));
+        assert_eq!(host.shadow, original);
     }
 
     #[test]

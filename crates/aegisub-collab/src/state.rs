@@ -831,8 +831,40 @@ pub fn diff_shadows(before: &DocumentShadow, after: &DocumentShadow) -> Vec<Sync
     ops
 }
 
+/// An insertion of an existing UID is an in-place full update in SGMY.
+/// Track only rows touched in this batch so delete-then-insert stays an insertion.
+/// Normal edits borrow their original operations without cloning snapshots.
+pub(crate) fn normalize_reinserts<'a>(
+    shadow: &DocumentShadow,
+    ops: &'a [SyncOp],
+) -> std::borrow::Cow<'a, [SyncOp]> {
+    let mut normalized = std::borrow::Cow::Borrowed(ops);
+    let mut present = HashMap::new();
+    for (i, op) in ops.iter().enumerate() {
+        match op {
+            SyncOp::LineDelete { uid } => {
+                present.insert(*uid, false);
+            }
+            SyncOp::LineInsert { uid, line, .. } => {
+                if present.insert(*uid, true).unwrap_or_else(|| shadow.lines.contains_key(uid)) {
+                    let mut copy = line.clone();
+                    copy.uid = *uid;
+                    normalized.to_mut()[i] = SyncOp::LinePatch {
+                        uid: *uid,
+                        field_mask: FieldMask::ALL,
+                        line: copy,
+                    };
+                }
+            }
+            _ => {}
+        }
+    }
+    normalized
+}
+
 /// Computes inverse operations (for per-user local Undo) given pre-op shadow and forward ops.
 pub fn compute_inverse_ops(before: &DocumentShadow, forward_ops: &[SyncOp]) -> Vec<SyncOp> {
+    let forward_ops = normalize_reinserts(before, forward_ops);
     let mut inv = Vec::with_capacity(forward_ops.len());
     for op in forward_ops.iter().rev() {
         match op {
@@ -901,12 +933,12 @@ pub fn apply_ops(shadow: &mut DocumentShadow, ops: &[SyncOp]) {
                 after_uid,
                 line,
             } => {
-                if shadow.lines.contains_key(uid) {
-                    continue;
-                }
                 let mut copy = line.clone();
                 copy.uid = *uid;
-                shadow.lines.insert(*uid, copy);
+                if shadow.lines.insert(*uid, copy).is_some() {
+                    // ApplyOpsToAssFile replaces all fields but does not move the row.
+                    continue;
+                }
                 if *after_uid == 0 {
                     shadow.line_order.insert(0, *uid);
                 } else if let Some(pos) = shadow.line_order.iter().position(|u| u == after_uid) {

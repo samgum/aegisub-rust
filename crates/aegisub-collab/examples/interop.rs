@@ -183,6 +183,9 @@ fn main() {
         if seq == SEQUENCE {
             assert_eq!(controller.revision(), 2);
             assert_eq!(controller.shadow(), &after);
+        } else if seq == SEQUENCE + 1 {
+            assert_eq!(controller.revision(), 3);
+            assert_eq!(controller.shadow(), &before);
         }
         decoded.message
     };
@@ -202,9 +205,21 @@ fn main() {
     assert_eq!(undo["hash"], compute_document_hash(&result));
     assert_eq!(receive(SEQUENCE + 2, false, false), chat);
     assert_eq!(receive(SEQUENCE + 3, true, true)["t"], "room_state");
+    let repeated = receive(SEQUENCE + 4, true, true);
     assert!(replies.next().is_none());
-    assert_eq!(controller.revision(), 3);
-    assert_eq!(controller.shadow(), &before);
+    let update = deserialize_ops(&repeated["ops"]);
+    assert!(matches!(
+        update.as_slice(),
+        [SyncOp::LineInsert { uid: UID, .. }]
+    ));
+    apply_ops(&mut result, &update);
+    assert_eq!(result.line_order, before.line_order);
+    assert_eq!(result.lines[&UID].actor, "美咲");
+    assert_eq!(result.lines[&UID].margin, [7, 8, 9]);
+    assert!(result.lines[&UID].text.starts_with("原位更新"));
+    assert_eq!(repeated["hash"], compute_document_hash(&result));
+    assert_eq!(controller.revision(), 4);
+    assert_eq!(controller.shadow(), &result);
     assert!(
         controller.drain_outgoing().is_empty(),
         "unexpected resync request"
@@ -227,5 +242,5 @@ fn main() {
         assert_eq!(member.perm_mask, role.default_perm_mask());
     }
     assert_eq!(controller.engine().line_locks.get(&UID), Some(&PEER));
-    println!("C++ and Rust exchanged encrypted direct and broadcast frames, compressed snapshots, all seven edits, undo, Unicode chat, roles and line locks");
+    println!("C++ and Rust exchanged encrypted direct and broadcast frames, compressed snapshots, all seven edits, undo, Unicode chat, roles, line locks and repeated UID updates");
 }

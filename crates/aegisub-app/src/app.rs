@@ -150,14 +150,11 @@ impl MkvTrackPickerState {
     /// Explicit Open Subtitles remains available even if automatic prompting
     /// is disabled. Closing the picker leaves the current document unchanged.
     pub(crate) fn pick_explicit_track(&mut self, path: &Path) -> bool {
-        let is_mkv = path
-            .extension()
-            .and_then(|e| e.to_str())
-            .is_some_and(|e| {
-                e.eq_ignore_ascii_case("mkv")
-                    || e.eq_ignore_ascii_case("mka")
-                    || e.eq_ignore_ascii_case("mks")
-            });
+        let is_mkv = path.extension().and_then(|e| e.to_str()).is_some_and(|e| {
+            e.eq_ignore_ascii_case("mkv")
+                || e.eq_ignore_ascii_case("mka")
+                || e.eq_ignore_ascii_case("mks")
+        });
         if !is_mkv {
             return false;
         }
@@ -196,7 +193,9 @@ impl MkvTrackPickerState {
                     loaded = true;
                 }
                 Err(e) => {
-                    ctx.set_status(format!("Failed to load MKV subtitle track #{track_num}: {e}"));
+                    ctx.set_status(format!(
+                        "Failed to load MKV subtitle track #{track_num}: {e}"
+                    ));
                 }
             }
         } else {
@@ -245,7 +244,9 @@ impl DialogState {
                     if let Some(p) = native_open_file(
                         "Open Subtitles",
                         "Subtitles",
-                        &["ass", "ssa", "srt", "lrc", "ttml", "dfxp", "mkv", "sub", "ttxt", "txt"],
+                        &[
+                            "ass", "ssa", "srt", "lrc", "ttml", "dfxp", "mkv", "sub", "ttxt", "txt",
+                        ],
                     ) {
                         if self.mkv_picker.pick_explicit_track(&p) {
                             return;
@@ -330,7 +331,9 @@ impl DialogState {
                     if let Some(p) = native_open_file(
                         "Open Audio",
                         "Audio / Media",
-                        &["wav", "flac", "mp3", "ogg", "opus", "m4a", "aac", "mkv", "mp4"],
+                        &[
+                            "wav", "flac", "mp3", "ogg", "opus", "m4a", "aac", "mkv", "mp4",
+                        ],
                     ) {
                         if let Err(e) = ctx.load_audio(&p.to_string_lossy()) {
                             ctx.set_status(format!("Failed to open audio: {e}"));
@@ -350,7 +353,9 @@ impl DialogState {
                         if let Some(prov) = ctx.audio.provider() {
                             let r = ctx.active_audio_primary_range();
                             match save_audio_clip(prov.as_ref(), &p, r.begin(), r.end()) {
-                                Ok(()) => ctx.set_status(format!("Saved audio clip: {}", p.display())),
+                                Ok(()) => {
+                                    ctx.set_status(format!("Saved audio clip: {}", p.display()))
+                                }
                                 Err(e) => ctx.set_status(format!("Audio clip save error: {e}")),
                             }
                         }
@@ -384,12 +389,9 @@ impl DialogState {
             }
             DialogRequest::SaveKeyframes => {
                 if use_native_pickers {
-                    if let Some(p) = native_save_file(
-                        "Save Keyframes",
-                        "keyframes.txt",
-                        "Keyframes",
-                        &["txt"],
-                    ) {
+                    if let Some(p) =
+                        native_save_file("Save Keyframes", "keyframes.txt", "Keyframes", &["txt"])
+                    {
                         if let Err(e) = keyframe::save_keyframes(&p, &ctx.keyframes) {
                             ctx.set_status(format!("Save keyframes error: {e}"));
                         } else {
@@ -422,7 +424,12 @@ impl DialogState {
             DialogRequest::SaveTimecodes => {
                 #[cfg(feature = "desktop")]
                 if use_native_pickers {
-                    if let Some(path) = native_save_file(&tr("Save Timecodes"), "timecodes.txt", "Timecodes", &["txt"]) {
+                    if let Some(path) = native_save_file(
+                        &tr("Save Timecodes"),
+                        "timecodes.txt",
+                        "Timecodes",
+                        &["txt"],
+                    ) {
                         save_timecodes(ctx, &path);
                     }
                     return;
@@ -475,6 +482,21 @@ impl DialogState {
             DialogRequest::CollabJoin => self.sgmy.collab_join_open = true,
             DialogRequest::CollabPanel => self.sgmy.collab_panel_open = true,
             DialogRequest::CollabSaveCopy => {
+                #[cfg(feature = "desktop")]
+                if use_native_pickers {
+                    if let Some(path) = native_save_file(
+                        "Save Collaboration Copy As",
+                        "collab_copy.ass",
+                        "ASS",
+                        &["ass"],
+                    ) {
+                        let data = aegisub_formats::write_ass_string(ctx.subs.file(), true, true);
+                        if let Err(e) = std::fs::write(path, data) {
+                            ctx.set_status(e.to_string());
+                        }
+                    }
+                    return;
+                }
                 self.open_file_modal(
                     FilePathModalKind::SaveSubtitlesAs,
                     "Save Collaboration Copy As",
@@ -506,35 +528,46 @@ impl DialogState {
                     ec.send_viewport_cmd(egui::ViewportCommand::Maximized(ctx.window_maximized));
                 }
             }
-            DialogRequest::NewWindow => {
+            DialogRequest::NewWindow =>
+            {
                 #[cfg(feature = "desktop")]
                 if egui_ctx.is_some() {
-                    if let Err(e) = std::env::current_exe().and_then(|p| std::process::Command::new(p).spawn()) {
+                    if let Err(e) =
+                        std::env::current_exe().and_then(|p| std::process::Command::new(p).spawn())
+                    {
                         ctx.set_status(format!("{} {e}", tr("Could not open a new window")));
                     }
                 }
             }
             DialogRequest::DetachedVideoToggle => {
-                if let Some(ec) = egui_ctx { ec.request_repaint(); }
+                if let Some(ec) = egui_ctx {
+                    ec.request_repaint();
+                }
             }
             DialogRequest::FocusVideoSeek => {
                 if let Some(ec) = egui_ctx {
-                    ec.data_mut(|d| d.insert_temp(egui::Id::new("active-hotkeys"),"Video"));
+                    ec.data_mut(|d| d.insert_temp(egui::Id::new("active-hotkeys"), "Video"));
                     ec.memory_mut(|m| m.request_focus(egui::Id::new("video-seek")));
                 }
             }
             DialogRequest::BringAllToFront => {
                 if let Some(ec) = egui_ctx {
                     if ctx.video_detached {
-                        ec.send_viewport_cmd_to(egui::ViewportId::from_hash_of("aegisub_detached_video"),egui::ViewportCommand::Focus);
+                        ec.send_viewport_cmd_to(
+                            egui::ViewportId::from_hash_of("aegisub_detached_video"),
+                            egui::ViewportCommand::Focus,
+                        );
                     }
                     ec.send_viewport_cmd(egui::ViewportCommand::Focus);
                 }
             }
             DialogRequest::HideApp => {
-                if let Some(ec) = egui_ctx { ec.send_viewport_cmd(egui::ViewportCommand::Minimized(true)); }
+                if let Some(ec) = egui_ctx {
+                    ec.send_viewport_cmd(egui::ViewportCommand::Minimized(true));
+                }
             }
-            DialogRequest::HideOthers | DialogRequest::ShowAllApps => {
+            DialogRequest::HideOthers | DialogRequest::ShowAllApps =>
+            {
                 #[cfg(target_os = "macos")]
                 if egui_ctx.is_some() {
                     let script = if matches!(req, DialogRequest::HideOthers) {
@@ -542,7 +575,12 @@ impl DialogState {
                     } else {
                         "tell application \"System Events\" to set visible of (every application process whose background only is false) to true".to_owned()
                     };
-                    if let Err(e) = std::process::Command::new("osascript").args(["-e",&script]).spawn() { ctx.set_status(e.to_string()); }
+                    if let Err(e) = std::process::Command::new("osascript")
+                        .args(["-e", &script])
+                        .spawn()
+                    {
+                        ctx.set_status(e.to_string());
+                    }
                 }
             }
             DialogRequest::SaveFrameSnapshot { raw, subs_only } => {
@@ -568,22 +606,29 @@ impl DialogState {
             DialogRequest::CopyFrameToClipboard { raw, subs_only } => {
                 #[cfg(feature = "desktop")]
                 if egui_ctx.is_some() {
-                    let result = snapshot_frame(ctx, raw, subs_only).map_err(|e| e.to_string()).and_then(|frame| {
-                        let image = arboard::ImageData {
-                            width: frame.width as usize,
-                            height: frame.height as usize,
-                            bytes: frame.to_rgba().into(),
-                        };
-                        let clipboard = match self.clipboard.as_mut() {
-                            Some(c) => c,
-                            None => self.clipboard.insert(arboard::Clipboard::new().map_err(|e| e.to_string())?),
-                        };
-                        clipboard.set_image(image).map_err(|e| e.to_string())
-                    });
+                    let result = snapshot_frame(ctx, raw, subs_only)
+                        .map_err(|e| e.to_string())
+                        .and_then(|frame| {
+                            let image = arboard::ImageData {
+                                width: frame.width as usize,
+                                height: frame.height as usize,
+                                bytes: frame.to_rgba().into(),
+                            };
+                            let clipboard = match self.clipboard.as_mut() {
+                                Some(c) => c,
+                                None => self
+                                    .clipboard
+                                    .insert(arboard::Clipboard::new().map_err(|e| e.to_string())?),
+                            };
+                            clipboard.set_image(image).map_err(|e| e.to_string())
+                        });
                     ctx.set_status(result.map_or_else(|e| e, |_| tr("Frame copied")));
                 }
                 #[cfg(not(feature = "desktop"))]
-                { let _ = (raw,subs_only); ctx.set_status(tr("Use Save Frame on this device")); }
+                {
+                    let _ = (raw, subs_only);
+                    ctx.set_status(tr("Use Save Frame on this device"));
+                }
             }
             DialogRequest::StylingAssistantAction { commit_and_next } => {
                 if commit_and_next {
@@ -689,22 +734,29 @@ pub(crate) fn write_video_snapshot(
     snapshot_frame(ctx, raw, subs_only)?.save_png(dest)
 }
 
-fn snapshot_frame(ctx: &AppContext, raw: bool, subs_only: bool) -> aegisub_video::Result<VideoFrame> {
+fn snapshot_frame(
+    ctx: &AppContext,
+    raw: bool,
+    subs_only: bool,
+) -> aegisub_video::Result<VideoFrame> {
     let frame_n = ctx.video.frame_n();
     let time_ms = ctx.video.time_at_frame(frame_n, TimeMode::Exact);
     let (dw, dh) = ctx.video.display_resolution();
     let mut frame = if subs_only {
         VideoFrame::new_blank(dw.max(16), dh.max(16), false)
     } else {
-        let provider = ctx.video.async_provider()
+        let provider = ctx
+            .video
+            .async_provider()
             .ok_or_else(|| aegisub_video::VideoError::OpenError("No video loaded".into()))?;
         match provider.latest_frame() {
-            Some((n,frame)) if n==frame_n => (*frame).clone(),
+            Some((n, frame)) if n == frame_n => (*frame).clone(),
             _ => provider.get_frame_sync(frame_n)?,
         }
     };
     if !raw {
-        ctx.subs_provider.render(&mut frame, time_ms as f64 / 1000.0);
+        ctx.subs_provider
+            .render(&mut frame, time_ms as f64 / 1000.0);
     }
     Ok(frame)
 }
@@ -729,6 +781,7 @@ pub struct AegisubAppState {
     pub audio_state: AudioBoxState,
     pub icons: IconCache,
     pub collab: CollabController,
+    pub(crate) live: crate::live_document::LiveDocument,
     pub collab_ui_rx: tokio::sync::mpsc::UnboundedReceiver<CollabUiEvent>,
     pub collab_transport: CollabTransportDriver,
     pub bridge_handler: Arc<GuiBridgeState>,
@@ -772,7 +825,12 @@ impl AegisubAppState {
         let (collab, collab_ui_rx) = CollabController::new("Translator");
         let (bridge_handler, bridge_req_rx) = GuiBridgeState::new();
 
-        if let Some(lang) = ctx.options.get_string("App/Language").ok().map(String::from) {
+        if let Some(lang) = ctx
+            .options
+            .get_string("App/Language")
+            .ok()
+            .map(String::from)
+        {
             if !lang.is_empty() {
                 let _ = aegisub_i18n::set_language(&lang);
             }
@@ -797,6 +855,7 @@ impl AegisubAppState {
             audio_state: AudioBoxState::new(),
             icons: IconCache::new(),
             collab,
+            live: Default::default(),
             collab_ui_rx,
             collab_transport: CollabTransportDriver::new(),
             bridge_handler,
@@ -887,9 +946,10 @@ impl AegisubAppState {
         match res {
             AsyncJobResult::UpdateCheck(r) => {
                 self.dialogs.standard.apply_update_check_result(r);
-                self.dialogs
-                    .standard
-                    .push_log(format!("[UPDATE] {}", self.dialogs.standard.version_check_status));
+                self.dialogs.standard.push_log(format!(
+                    "[UPDATE] {}",
+                    self.dialogs.standard.version_check_status
+                ));
             }
             AsyncJobResult::CollabEvent(ev) => match ev {
                 CollabUiEvent::StatusNotice(msg) => {
@@ -900,7 +960,9 @@ impl AegisubAppState {
                 CollabUiEvent::Error(msg) => {
                     self.ctx.set_status(&msg);
                     self.dialogs.sgmy.collab_status = msg.clone();
-                    self.dialogs.standard.push_log(format!("[COLLAB ERR] {msg}"));
+                    self.dialogs
+                        .standard
+                        .push_log(format!("[COLLAB ERR] {msg}"));
                 }
                 CollabUiEvent::ConflictRejected { reason, .. } => {
                     self.ctx.set_status(format!("Collab conflict: {reason}"));
@@ -909,12 +971,15 @@ impl AegisubAppState {
                         .push_log(format!("[COLLAB CONFLICT] {reason}"));
                 }
                 CollabUiEvent::DocumentUpdated { rev, .. } => {
-                    self.ctx.set_status(format!("Collab synced revision #{rev}"));
+                    self.ctx
+                        .set_status(format!("Collab synced revision #{rev}"));
+                    self.receive_shadow(false);
                 }
                 CollabUiEvent::SnapshotApplied { rev, project_name } => {
                     self.ctx.set_status(format!(
                         "Collab snapshot '{project_name}' loaded (rev #{rev})"
                     ));
+                    self.receive_shadow(true);
                 }
                 CollabUiEvent::ChatReceived(_)
                 | CollabUiEvent::ImageReceived(_)
@@ -929,6 +994,7 @@ impl AegisubAppState {
 
     /// Pump live collaboration WebSocket/LAN transport events and controller UI events.
     pub fn pump_collab_events(&mut self) {
+        self.submit_editor_changes();
         let now_ms = current_epoch_ms();
         for ev in self.collab_transport.drain_events() {
             match ev {
@@ -958,6 +1024,7 @@ impl AegisubAppState {
             }
         }
 
+        self.sync_presence_and_locks(now_ms);
         let outgoing = self.collab.drain_outgoing();
         if !outgoing.is_empty() {
             self.collab_transport.send_packets(outgoing);
@@ -988,7 +1055,10 @@ impl AegisubAppState {
         // The user may already be playing video when its background audio
         // import completes. Join at the current frame, not the original seek.
         if self.audio_loader.take_attached_video_audio() && self.ctx.video.is_playing() {
-            let start = self.ctx.video.time_at_frame(self.ctx.video.frame_n(), TimeMode::Exact);
+            let start = self
+                .ctx
+                .video
+                .time_at_frame(self.ctx.video.frame_n(), TimeMode::Exact);
             self.ctx.audio.play_to_end(start);
             self.video_audio_synced = true;
         }
@@ -1071,8 +1141,13 @@ impl AegisubAppState {
     }
 
     fn execute_confirmed_command(&mut self, name: &str) {
+        if self.room_command(name) {
+            return;
+        }
         if name.starts_with("automation/lua/") {
-            self.dialogs.standard.start_script(&mut self.ctx, &self.registry, name);
+            self.dialogs
+                .standard
+                .start_script(&mut self.ctx, &self.registry, name);
             return;
         }
         self.ensure_audio_player_synced();
@@ -1089,11 +1164,24 @@ impl AegisubAppState {
                 return;
             }
         }
-        if matches!(name, "audio/close" | "audio/open/blank" | "audio/open/noise") {
+        if matches!(
+            name,
+            "audio/close" | "audio/open/blank" | "audio/open/noise"
+        ) {
             self.audio_loader.cancel();
         }
-        if let Some(idx) = name.strip_prefix("recent/audio/").and_then(|s| s.parse::<usize>().ok()) {
-            if let Some(path) = self.ctx.mru.get("Audio").ok().and_then(|items| items.get(idx)).cloned() {
+        if let Some(idx) = name
+            .strip_prefix("recent/audio/")
+            .and_then(|s| s.parse::<usize>().ok())
+        {
+            if let Some(path) = self
+                .ctx
+                .mru
+                .get("Audio")
+                .ok()
+                .and_then(|items| items.get(idx))
+                .cloned()
+            {
                 self.audio_loader.start(&mut self.ctx, path.into(), false);
                 return;
             }
@@ -1108,7 +1196,8 @@ impl AegisubAppState {
                 self.ensure_audio_player_synced();
                 match name {
                     "video/play" => {
-                        if self.ctx.video.is_playing() && self.ctx.audio.provider().is_some()
+                        if self.ctx.video.is_playing()
+                            && self.ctx.audio.provider().is_some()
                             && !self.audio_loader.follows_video()
                         {
                             let start_ms = self
@@ -1120,7 +1209,8 @@ impl AegisubAppState {
                         }
                     }
                     "video/play/line" => {
-                        if self.ctx.video.is_playing() && self.ctx.audio.provider().is_some()
+                        if self.ctx.video.is_playing()
+                            && self.ctx.audio.provider().is_some()
                             && !self.audio_loader.follows_video()
                         {
                             if let Some(ev) = self.ctx.active_line() {
@@ -1172,8 +1262,11 @@ impl AegisubAppState {
             #[cfg(feature = "desktop")]
             if use_native_pickers && req == DialogRequest::OpenAudio {
                 if let Some(path) = native_open_file(
-                    "Open Audio", "Audio / Media",
-                    &["wav", "w64", "flac", "mp3", "ogg", "opus", "m4a", "aac", "mkv", "mp4"],
+                    "Open Audio",
+                    "Audio / Media",
+                    &[
+                        "wav", "w64", "flac", "mp3", "ogg", "opus", "m4a", "aac", "mkv", "mp4",
+                    ],
                 ) {
                     self.audio_loader.start(&mut self.ctx, path, false);
                 }
@@ -1222,7 +1315,8 @@ impl AegisubAppState {
         match ext.as_str() {
             "ass" | "ssa" | "srt" | "lrc" | "ttml" | "dfxp" | "sub" | "ttxt" | "txt" => {
                 if let Err(e) = self.ctx.load_subtitles(path, None) {
-                    self.ctx.set_status(format!("Failed to open subtitles: {e}"));
+                    self.ctx
+                        .set_status(format!("Failed to open subtitles: {e}"));
                 }
             }
             "mkv" | "mka" | "mks" => {
@@ -1242,7 +1336,8 @@ impl AegisubAppState {
                 }
             }
             "wav" | "flac" | "mp3" | "ogg" | "opus" | "m4a" | "aac" | "w64" => {
-                self.audio_loader.start(&mut self.ctx, path.to_owned(), false);
+                self.audio_loader
+                    .start(&mut self.ctx, path.to_owned(), false);
             }
             _ => {
                 if let Err(e) = self.ctx.load_subtitles(path, None) {
@@ -1268,10 +1363,14 @@ impl AegisubApp {
     /// starting the Tokio async worker runtime, and auto-starting the embedded Control Bridge
     /// if `Tool/Control Bridge/Enabled` is true.
     pub fn new(cc: &eframe::CreationContext<'_>, initial_file: Option<PathBuf>) -> Self {
-        Self::create(cc,initial_file,true)
+        Self::create(cc, initial_file, true)
     }
 
-    pub(crate) fn create(cc:&eframe::CreationContext<'_>,initial_file:Option<PathBuf>,interactive:bool)->Self {
+    pub(crate) fn create(
+        cc: &eframe::CreationContext<'_>,
+        initial_file: Option<PathBuf>,
+        interactive: bool,
+    ) -> Self {
         aegisub_i18n::init_from_system_locale();
         #[cfg(all(feature = "android", target_os = "android"))]
         crate::android::apply_device_language();
@@ -1284,12 +1383,16 @@ impl AegisubApp {
         let mut state = AegisubAppState::new(None);
         state.guard.enabled = interactive;
         if interactive {
-            if let Some(storage) = cc.storage { crate::profile::restore(&mut state, storage); }
+            if let Some(storage) = cc.storage {
+                crate::profile::restore(&mut state, storage);
+            }
             state.bridge_handler.set_egui_ctx(cc.egui_ctx.clone());
             state.start_control_bridge_if_enabled();
         }
         install_cjk_fallback_fonts(&cc.egui_ctx);
-        if let Some(path) = initial_file { state.handle_dropped_path(&path); }
+        if let Some(path) = initial_file {
+            state.handle_dropped_path(&path);
+        }
         Self {
             state,
             rt,
@@ -1303,8 +1406,8 @@ impl AegisubApp {
 pub use crate::fonts::install_cjk_fallback_fonts;
 
 impl eframe::App for AegisubApp {
-    fn save(&mut self, storage:&mut dyn eframe::Storage) {
-        crate::profile::save(&self.state,storage);
+    fn save(&mut self, storage: &mut dyn eframe::Storage) {
+        crate::profile::save(&self.state, storage);
     }
 
     #[cfg(all(feature = "android", target_os = "android"))]
@@ -1321,14 +1424,22 @@ impl eframe::App for AegisubApp {
                 }
             });
         }
-        if self.state.dialogs.standard.poll_script(egui_ctx, &mut self.state.ctx) {
+        if self
+            .state
+            .dialogs
+            .standard
+            .poll_script(egui_ctx, &mut self.state.ctx)
+        {
             return;
         }
         #[cfg(all(feature = "android", target_os = "android"))]
         {
             let state = &mut self.state;
             if let Some(path) = state.android.poll(
-                egui_ctx, &mut state.ctx, &mut state.dialogs.mkv_picker, &mut state.mobile_tab,
+                egui_ctx,
+                &mut state.ctx,
+                &mut state.dialogs.mkv_picker,
+                &mut state.mobile_tab,
                 &mut state.audio_loader,
             ) {
                 state.handle_dropped_path(&path);
@@ -1346,6 +1457,9 @@ impl eframe::App for AegisubApp {
 
         // 3. Pump live Collaboration transport & controller UI events
         self.state.pump_collab_events();
+        if self.state.collab.is_active() {
+            egui_ctx.request_repaint_after(Duration::from_millis(100));
+        }
 
         // 4. Advance live cross-platform audio & synced video playback timers
         if self.state.tick_playback(Instant::now()) {
@@ -1361,7 +1475,7 @@ impl eframe::App for AegisubApp {
         }
 
         // 6. Respect the focused editor and scoped shortcuts before drawing widgets.
-        let shortcut = crate::shortcuts::capture(egui_ctx,&mut self.state);
+        let shortcut = crate::shortcuts::capture(egui_ctx, &mut self.state);
 
         let screen_w = egui_ctx.screen_rect().width();
         let mobile = self.state.is_mobile_layout(screen_w);
@@ -1410,7 +1524,9 @@ impl eframe::App for AegisubApp {
                                         if ui
                                             .add_enabled(
                                                 enabled,
-                                                egui::Button::new(cmd.display_name(&self.state.ctx)),
+                                                egui::Button::new(
+                                                    cmd.display_name(&self.state.ctx),
+                                                ),
                                             )
                                             .clicked()
                                         {
@@ -1453,10 +1569,8 @@ impl eframe::App for AegisubApp {
                         if let Some(cmd) = self.state.registry.get(cmd_name) {
                             let enabled = !cmd.flags().contains(CommandFlags::VALIDATE)
                                 || cmd.validate(&self.state.ctx);
-                            let short_lbl = toolbar_short_label(
-                                cmd_name,
-                                &cmd.display_name(&self.state.ctx),
-                            );
+                            let short_lbl =
+                                toolbar_short_label(cmd_name, &cmd.display_name(&self.state.ctx));
                             let active = (cmd.flags().contains(CommandFlags::TOGGLE)
                                 || cmd.flags().contains(CommandFlags::RADIO))
                                 && cmd.is_active(&self.state.ctx);
@@ -1464,7 +1578,9 @@ impl eframe::App for AegisubApp {
                             if self
                                 .state
                                 .icons
-                                .icon_button(ui, cmd_name, &short_lbl, &tip, enabled, active, btn_sz)
+                                .icon_button(
+                                    ui, cmd_name, &short_lbl, &tip, enabled, active, btn_sz,
+                                )
                                 .clicked()
                             {
                                 pending_cmd = Some(cmd_name.clone());
@@ -1485,7 +1601,10 @@ impl eframe::App for AegisubApp {
                         if ui
                             .add_sized(
                                 egui::vec2(tab_w, 44.0),
-                                egui::SelectableLabel::new(sel, RichText::new(tr(tab.label())).strong()),
+                                egui::SelectableLabel::new(
+                                    sel,
+                                    RichText::new(tr(tab.label())).strong(),
+                                ),
                             )
                             .clicked()
                         {
@@ -1501,7 +1620,15 @@ impl eframe::App for AegisubApp {
             ui.horizontal(|ui| {
                 if mobile {
                     let message = &self.state.ctx.status_message;
-                    ui.add(egui::Label::new(if message.is_empty() { tr("Ready") } else { message.clone() }).truncate()).on_hover_text(message);
+                    ui.add(
+                        egui::Label::new(if message.is_empty() {
+                            tr("Ready")
+                        } else {
+                            message.clone()
+                        })
+                        .truncate(),
+                    )
+                    .on_hover_text(message);
                     return;
                 }
                 // Pane 1: Status message
@@ -1510,7 +1637,11 @@ impl eframe::App for AegisubApp {
                 } else {
                     self.state.ctx.status_message.clone()
                 };
-                ui.add_sized([ui.available_width() * 0.34, 20.0], egui::Label::new(RichText::new(&status).small()).truncate()).on_hover_text(status);
+                ui.add_sized(
+                    [ui.available_width() * 0.34, 20.0],
+                    egui::Label::new(RichText::new(&status).small()).truncate(),
+                )
+                .on_hover_text(status);
 
                 ui.separator();
 
@@ -1525,7 +1656,8 @@ impl eframe::App for AegisubApp {
                 let total_lines = self.state.ctx.subs.file().events.len();
                 let video_info = if self.state.ctx.video.is_loaded() {
                     format!(
-                        "{}  {}/{}", tr("Video"),
+                        "{}  {}/{}",
+                        tr("Video"),
                         self.state.ctx.video.frame_n(),
                         self.state.ctx.video.frame_count()
                     )
@@ -1534,7 +1666,8 @@ impl eframe::App for AegisubApp {
                 };
                 let audio_info = if self.state.ctx.audio.provider().is_some() {
                     format!(
-                        "{}  {:.1}s", tr("Audio"),
+                        "{}  {:.1}s",
+                        tr("Audio"),
                         self.state.ctx.audio.duration_ms() as f64 / 1000.0
                     )
                 } else {
@@ -1542,7 +1675,8 @@ impl eframe::App for AegisubApp {
                 };
                 ui.label(
                     RichText::new(format!(
-                        "{} {line_num}/{total_lines}  |  {video_info}  |  {audio_info}", tr("Line")
+                        "{} {line_num}/{total_lines}  |  {video_info}  |  {audio_info}",
+                        tr("Line")
                     ))
                     .monospace()
                     .small(),
@@ -1560,7 +1694,10 @@ impl eframe::App for AegisubApp {
                             Color32::from_rgb(95, 225, 130),
                         )
                     } else {
-                        (format!("○ {} · {}", tr("Collaboration"), tr("Offline")), Color32::GRAY)
+                        (
+                            format!("○ {} · {}", tr("Collaboration"), tr("Offline")),
+                            Color32::GRAY,
+                        )
                     };
                     if ui
                         .small_button(RichText::new(badge_txt).color(badge_col))
@@ -1642,31 +1779,66 @@ impl eframe::App for AegisubApp {
                     }
                 }
             } else {
-                // Classic Desktop 4-Quadrant Layout respecting DisplayMode
+                // Allocate both media panes independently so a narrow time field cannot
+                // force the video or subtitle grid outside the main viewport.
                 let mode = self.state.ctx.display_mode;
-                let avail_h = ui.available_height();
-                let top_h = match mode {
-                    DisplayMode::SubsOnly => (avail_h * 0.30).clamp(165.0, 260.0),
-                    DisplayMode::VideoSubs | DisplayMode::AudioSubs | DisplayMode::Full => {
-                        (avail_h * 0.56).clamp(295.0, (avail_h - 100.0).max(295.0))
+                let space = ui.available_rect_before_wrap();
+                let top_id = ui.make_persistent_id(("editor-height", mode as u8));
+                let side_id = ui.make_persistent_id("video-width");
+                let ratio = ui.data_mut(|d| d.get_persisted::<f32>(top_id));
+                let top_h = (space.height()
+                    * ratio.unwrap_or(if mode == DisplayMode::SubsOnly {
+                        0.27
+                    } else {
+                        0.56
+                    }))
+                .clamp(
+                    if mode.shows_video() { 240.0 } else { 135.0 },
+                    (space.height() - 105.0).max(240.0),
+                );
+                let (_, top) = ui.allocate_space(egui::vec2(space.width(), top_h));
+                let mut edit = top;
+                if mode.shows_video() {
+                    let fraction = ui
+                        .data_mut(|d| d.get_persisted::<f32>(side_id))
+                        .unwrap_or(0.5);
+                    let left_w =
+                        (fraction * space.width()).clamp(305.0, (space.width() - 365.0).max(305.0));
+                    let mut video = top;
+                    video.max.x = top.min.x + left_w - 3.0;
+                    edit.min.x = video.max.x + 6.0;
+                    let divider = egui::Rect::from_min_max(video.right_top(), edit.left_bottom());
+                    resize_divider(ui, divider, side_id, space, true);
+                    let mut pane = ui.new_child(
+                        egui::UiBuilder::new()
+                            .id_salt("desktop-video")
+                            .max_rect(video),
+                    );
+                    pane.set_clip_rect(video.intersect(ui.clip_rect()));
+                    if let Some(cmd) = show_video_box(
+                        &mut pane,
+                        &mut self.state.ctx,
+                        &self.state.registry,
+                        &self.state.menus,
+                        &mut self.state.video_state,
+                        &mut self.state.icons,
+                        false,
+                    ) {
+                        pending_cmd = Some(cmd);
                     }
-                };
-
-                ui.allocate_ui(egui::vec2(ui.available_width(), top_h), |ui| {
-                    ui.set_min_height(top_h);
-                    match mode {
-                        DisplayMode::SubsOnly => {
-                            if let Some(cmd) = show_edit_box(
-                                ui,
-                                &mut self.state.ctx,
-                                &mut self.state.edit_state,
-                                &mut self.state.icons,
-                                false,
-                            ) {
-                                pending_cmd = Some(cmd);
-                            }
-                        }
-                        DisplayMode::AudioSubs => {
+                }
+                let mut pane = ui.new_child(
+                    egui::UiBuilder::new()
+                        .id_salt("desktop-editor")
+                        .max_rect(edit),
+                );
+                pane.set_clip_rect(edit.intersect(ui.clip_rect()));
+                egui::ScrollArea::vertical()
+                    .id_salt("editor-scroll")
+                    .auto_shrink([false, false])
+                    .show(&mut pane, |ui| {
+                        ui.set_max_height(edit.height());
+                        if mode.shows_audio() {
                             if let Some(cmd) = show_audio_box(
                                 ui,
                                 &mut self.state.ctx,
@@ -1677,78 +1849,19 @@ impl eframe::App for AegisubApp {
                                 pending_cmd = Some(cmd);
                             }
                             ui.separator();
-                            if let Some(cmd) = show_edit_box(
-                                ui,
-                                &mut self.state.ctx,
-                                &mut self.state.edit_state,
-                                &mut self.state.icons,
-                                false,
-                            ) {
-                                pending_cmd = Some(cmd);
-                            }
                         }
-                        DisplayMode::VideoSubs => {
-                            ui.columns(2, |cols| {
-                                if let Some(cmd) = show_video_box(
-                                    &mut cols[0],
-                                    &mut self.state.ctx,
-                                    &self.state.registry,
-                                    &self.state.menus,
-                                    &mut self.state.video_state,
-                                    &mut self.state.icons,
-                                    false,
-                                ) {
-                                    pending_cmd = Some(cmd);
-                                }
-                                if let Some(cmd) = show_edit_box(
-                                    &mut cols[1],
-                                    &mut self.state.ctx,
-                                    &mut self.state.edit_state,
-                                    &mut self.state.icons,
-                                    false,
-                                ) {
-                                    pending_cmd = Some(cmd);
-                                }
-                            });
+                        if let Some(cmd) = show_edit_box(
+                            ui,
+                            &mut self.state.ctx,
+                            &mut self.state.edit_state,
+                            &mut self.state.icons,
+                            false,
+                        ) {
+                            pending_cmd = Some(cmd);
                         }
-                        DisplayMode::Full => {
-                            ui.columns(2, |cols| {
-                                if let Some(cmd) = show_video_box(
-                                    &mut cols[0],
-                                    &mut self.state.ctx,
-                                    &self.state.registry,
-                                    &self.state.menus,
-                                    &mut self.state.video_state,
-                                    &mut self.state.icons,
-                                    false,
-                                ) {
-                                    pending_cmd = Some(cmd);
-                                }
-                                if let Some(cmd) = show_audio_box(
-                                    &mut cols[1],
-                                    &mut self.state.ctx,
-                                    &mut self.state.audio_state,
-                                    &mut self.state.icons,
-                                    false,
-                                ) {
-                                    pending_cmd = Some(cmd);
-                                }
-                                cols[1].separator();
-                                if let Some(cmd) = show_edit_box(
-                                    &mut cols[1],
-                                    &mut self.state.ctx,
-                                    &mut self.state.edit_state,
-                                    &mut self.state.icons,
-                                    false,
-                                ) {
-                                    pending_cmd = Some(cmd);
-                                }
-                            });
-                        }
-                    }
-                });
-
-                ui.separator();
+                    });
+                let (_, divider) = ui.allocate_space(egui::vec2(space.width(), 5.0));
+                resize_divider(ui, divider, top_id, space, false);
 
                 if let Some(cmd) = show_subtitle_grid(
                     ui,
@@ -1763,8 +1876,12 @@ impl eframe::App for AegisubApp {
             }
         });
 
-        if mobile && egui_ctx.data_mut(|d| d.remove_temp::<bool>(egui::Id::new("open-selected-editor"))).unwrap_or(false) {
-            self.state.mobile_tab=MobileTab::Edit;
+        if mobile
+            && egui_ctx
+                .data_mut(|d| d.remove_temp::<bool>(egui::Id::new("open-selected-editor")))
+                .unwrap_or(false)
+        {
+            self.state.mobile_tab = MobileTab::Edit;
         }
 
         // 12. Real Multi-Viewport Detached Video (`egui::ViewportId`)
@@ -1839,10 +1956,15 @@ impl eframe::App for AegisubApp {
         if let Some(cmd) = pending_cmd {
             #[cfg(feature = "desktop")]
             if matches!(cmd.as_str(), "edit/line/paste" | "edit/line/paste/over") {
-                self.state.ctx.clipboard_text = arboard::Clipboard::new().and_then(|mut c| c.get_text()).unwrap_or_default();
+                self.state.ctx.clipboard_text = arboard::Clipboard::new()
+                    .and_then(|mut c| c.get_text())
+                    .unwrap_or_default();
             }
             self.state.execute_command(&cmd);
-            if matches!(cmd.as_str(), "edit/line/copy" | "edit/line/cut" | "video/copy_coordinates") {
+            if matches!(
+                cmd.as_str(),
+                "edit/line/copy" | "edit/line/cut" | "video/copy_coordinates"
+            ) {
                 egui_ctx.copy_text(self.state.ctx.clipboard_text.clone());
             }
         }
@@ -1886,7 +2008,45 @@ impl eframe::App for AegisubApp {
             &mut self.state.dialogs.mkv_picker,
         );
         self.state.show_unsaved_prompt(egui_ctx);
-        if let Some(recovery) = &mut self.recovery { recovery.poll(egui_ctx,&mut self.state.ctx); }
+        if self.state.collab.is_active() {
+            self.state.submit_editor_changes();
+        }
+        if let Some(recovery) = &mut self.recovery {
+            recovery.poll(egui_ctx, &mut self.state.ctx);
+        }
+    }
+}
+
+/// Drag the pane boundary, double click to return to the default ratio.
+fn resize_divider(ui: &mut Ui, rect: egui::Rect, id: egui::Id, space: egui::Rect, vertical: bool) {
+    let response = ui
+        .interact(rect, id, egui::Sense::click_and_drag())
+        .on_hover_cursor(if vertical {
+            egui::CursorIcon::ResizeHorizontal
+        } else {
+            egui::CursorIcon::ResizeVertical
+        });
+    if response.double_clicked() {
+        ui.data_mut(|d| d.remove::<f32>(id));
+    } else if response.dragged() {
+        if let Some(pos) = response.interact_pointer_pos() {
+            let fraction = if vertical {
+                (pos.x - space.left()) / space.width()
+            } else {
+                (pos.y - space.top()) / space.height()
+            };
+            ui.data_mut(|d| d.insert_persisted(id, fraction.clamp(0.1, 0.9)));
+        }
+    }
+    let stroke = if response.hovered() || response.dragged() {
+        egui::Stroke::new(2.0, Color32::from_rgb(0, 110, 190))
+    } else {
+        ui.visuals().widgets.noninteractive.bg_stroke
+    };
+    if vertical {
+        ui.painter().vline(rect.center().x, rect.y_range(), stroke);
+    } else {
+        ui.painter().hline(rect.x_range(), rect.center().y, stroke);
     }
 }
 
@@ -1920,13 +2080,17 @@ pub(crate) fn render_menu_by_name(
                     } else {
                         label
                     };
-                    let mut button = if let Some(image) = crate::ui::icons::menu_image(ui,command) {
-                        egui::Button::image_and_text(image,display)
-                    } else { egui::Button::new(display) };
+                    let mut button = if let Some(image) = crate::ui::icons::menu_image(ui, command)
+                    {
+                        egui::Button::image_and_text(image, display)
+                    } else {
+                        egui::Button::new(display)
+                    };
                     if let Some(hk) = ctx.hotkeys.get_hotkey("Default", command) {
                         button = button.shortcut_text(hk);
                     }
-                    let paste = cfg!(feature="desktop") && matches!(command.as_str(),"edit/line/paste"|"edit/line/paste/over");
+                    let paste = cfg!(feature = "desktop")
+                        && matches!(command.as_str(), "edit/line/paste" | "edit/line/paste/over");
                     if ui.add_enabled(enabled || paste, button).clicked() {
                         *triggered_cmd = Some(command.clone());
                         ui.close_menu();
@@ -2025,7 +2189,10 @@ fn show_mobile_tools_tab(ui: &mut Ui, pending_cmd: &mut Option<String>) {
             ui.horizontal_wrapped(|ui| {
                 for &(label, cmd) in *buttons {
                     if ui
-                        .add_sized(egui::vec2((ui.max_rect().width()-6.0)/2.0, 44.0), egui::Button::new(tr(label)))
+                        .add_sized(
+                            egui::vec2((ui.max_rect().width() - 6.0) / 2.0, 44.0),
+                            egui::Button::new(tr(label)),
+                        )
                         .clicked()
                     {
                         *pending_cmd = Some(cmd.to_string());
@@ -2152,7 +2319,9 @@ fn show_mkv_track_picker_dialog(
                         .strong(),
                 );
             }
-            ui.label(tr("Choose an embedded subtitle track to load, or keep your current subtitles:"));
+            ui.label(tr(
+                "Choose an embedded subtitle track to load, or keep your current subtitles:",
+            ));
             ui.separator();
 
             egui::ScrollArea::vertical()

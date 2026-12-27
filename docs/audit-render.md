@@ -23,6 +23,10 @@
 - 绑定遵循 [libass 的公共 C 接口](https://github.com/libass/libass/blob/0.17.5/libass/ass.h)。每个原生实例单独管理库、渲染器和轨道。注册脚本字体附件和内嵌 Noto Sans CJK SC。视频、样式预览及单行超画幅测量使用当前渲染器，快速输入时的估算与 Automation 文本度量仍使用纯 Rust。
 - Linux CI 显式安装 `libass9`，并在测试中设置 `AEGISUB_REQUIRE_LIBASS=1`。`desktop_libass_renders_bundled_cjk_and_switches_back` 检查混排墨迹、颜色通道、预览图、单行边界、脚本重载、定位绘图和切回纯 Rust。缺少 ABI 时该环境下必须失败。
 
+[e974cf3 的 Linux 运行日志](https://github.com/samgum/aegisub-rust/actions/runs/52188429183/job/161382192430)确认加载了系统 libass 0.17.4，选择 NotoSansCJKsc-Regular，Arial 缺字也回退到内嵌字体。原生切换测试通过。实际 GUI 截图 `01-zh-CN`、`04-style`、`15-video` 和 `26-mobile-video` 中可见双语字幕、汉字和假名样式预览、libass 选择框及窄屏画面。Windows 同一测试允许库不可用时验证回退，不能由此证明 Windows 加载过原生 DLL。macOS 原生动态库路径未实测。
+
+新增附件分组覆盖 OTF、OTC，保留 TTF、TTC、PFB 行为。文件对话框和内存导入路径均使用字体分组，增删附件刷新当前渲染器。格式回归测试核对 ASS 写出和重新读取后的分组、原始文件名与载荷内容，测试载荷是短字节样例。内嵌 Noto 的实际栅格化由独立渲染测试覆盖。[8665f1e 的 Linux 测试日志](https://github.com/samgum/aegisub-rust/actions/runs/52188883170)中这两项均通过。
+
 ## 验收边界
 
 - 本地只检查源码、字体文件元数据、语法与差异。编译与 Rust 回归测试由 GitHub Actions 执行。`f8e32a9` 的 [Linux 和 Windows 测试步骤](https://github.com/samgum/aegisub-rust/actions/runs/52185288419)覆盖了无系统字体字形测试、卡拉 OK 扫色和超画幅模式切换。在 [1ecfe49 的 Linux 作业](https://github.com/samgum/aegisub-rust/actions/runs/52186223875)中逐项查到 10 个相关测试均通过，包括样式预览、时间区间缓存、同层避让、透视、滤镜、分轴描边和样条。该作业其后的社区自动化检查失败，整次 CI 未通过。

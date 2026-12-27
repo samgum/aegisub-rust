@@ -36,6 +36,7 @@ pub struct VideoBoxState {
     pub was_pointer_down: bool,
     pub last_hover_pos: Option<Pos2>,
     pub pan_mode: bool,
+    initial_fit: bool,
 }
 
 impl VideoBoxState {
@@ -53,6 +54,7 @@ impl VideoBoxState {
             was_pointer_down: false,
             last_hover_pos: None,
             pan_mode: false,
+            initial_fit: true,
         }
     }
 
@@ -651,6 +653,7 @@ pub fn show_video_box(
             let provider = ctx.video.async_provider().expect("loaded video");
             if state.source_id != provider.source_id() {
                 state.source_id = provider.source_id();
+                state.initial_fit = true;
                 state.invalidate();
                 state.texture = None;
                 state.synced_frame = -1;
@@ -730,7 +733,11 @@ pub fn show_video_box(
                 .clamp(0, 63)
                 + 1) as f64
                 * 0.125;
-            ctx.video.update_fit_zoom(f64::from(fit).min(default_zoom));
+            ctx.video.update_fit_zoom(if state.initial_fit {
+                f64::from(fit).min(default_zoom)
+            } else {
+                f64::from(fit)
+            });
             let old_zoom = ctx.video.zoom() as f32;
             let (px, py) = ctx.video.pan_offset();
             let mut pan = egui::vec2(px, py);
@@ -1109,6 +1116,7 @@ pub fn show_video_box(
                             .selectable_label(ctx.video.is_fitting(), tr("Fit"))
                             .clicked()
                         {
+                            state.initial_fit = false;
                             ctx.video.fit_window();
                         }
                         for pct in [5, 10, 25, 50, 75, 100, 150, 200, 300, 400, 600, 800] {
@@ -1124,6 +1132,7 @@ pub fn show_video_box(
                         }
                     });
                 if ui.button(tr("Fit")).clicked() {
+                    state.initial_fit = false;
                     ctx.video.fit_window();
                 }
                 ui.toggle_value(&mut state.pan_mode, tr("Pan"))

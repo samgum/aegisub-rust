@@ -34,6 +34,8 @@ const SCENES: &[&str] = &[
     "26-mobile-video",
     "27-mobile-audio",
     "28-mobile-tools",
+    "29-laptop",
+    "30-timing",
 ];
 
 pub(crate) struct Suite {
@@ -74,7 +76,7 @@ impl Suite {
         state.execute_command("audio/karaoke");
         state.execute_command("video/tool/drag");
         state.ctx.video_overscan = true;
-        state.ctx.set_bool_option("App/Call Tips",true);
+        state.ctx.set_bool_option("App/Call Tips", true);
         state.ctx.edit_cursor_pos = 8;
         state.ctx.set_status("");
         state.dialogs.sgmy.lrc_text =
@@ -123,6 +125,12 @@ impl Suite {
                 state.mobile_tab = MobileTab::ALL[i - 23];
                 ctx.send_viewport_cmd(ViewportCommand::InnerSize(egui::vec2(412.0, 880.0)));
             }
+            28 | 29 => {
+                ctx.send_viewport_cmd(ViewportCommand::InnerSize(egui::vec2(1366.0, 768.0)));
+                if self.scene == 29 {
+                    state.dialogs.sgmy.ai_timing_open = true;
+                }
+            }
             _ => {}
         }
     }
@@ -145,7 +153,11 @@ impl App for Suite {
                 let name = SCENES[self.scene];
                 let [w, h] = img.size;
                 assert!(
-                    if self.scene < 23 { w >= 1500 } else { w < 860 },
+                    match self.scene {
+                        0..=22 => w >= 1500,
+                        23..=27 => w < 860,
+                        _ => w >= 1200,
+                    },
                     "unexpected dimensions {w}x{h} for {name}"
                 );
                 let path = self.out.join(format!("{name}.png"));

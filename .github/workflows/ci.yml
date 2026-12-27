@@ -69,7 +69,7 @@ jobs:
         run: |
           timeout 180s xvfb-run -a -s "-screen 0 1920x1200x24" env LIBGL_ALWAYS_SOFTWARE=1 \
             target/release/aegisub-rust --screenshot-suite screenshots
-          test "$(find screenshots -name '*.png' | wc -l)" -eq 28
+          test "$(find screenshots -name '*.png' | wc -l)" -eq 30
       - name: Measure real 1080p playback, cached steps and random seeks
         if: "!cancelled() && steps.screenshots.outcome == 'success'"
         run: |
