@@ -14,7 +14,7 @@ use std::path::PathBuf;
 use std::sync::mpsc;
 
 use aegisub_ass::{
-    resample_resolution, AssDialogue, AssExportFilterRegistry, AssExporter, AssFile, AssStyle,
+    resample_resolution, AssDialogue, AssFile, AssStyle,
     AssStyleStorage, CommitType, ResampleARMode, ResampleSettings, SearchField, SearchSettings,
 };
 use aegisub_commands::{AppContext, CommandRegistry, TranslationAssistantOp};
@@ -39,6 +39,9 @@ use crate::async_jobs::{spawn_update_check, AsyncJobResult};
 use crate::ui::{
     native_open_file, native_pick_folder, native_save_file,
 };
+
+mod automation;
+use automation::show_automation_dialog;
 
 /// State for ALL standard Aegisub dialogs.
 pub struct StandardDialogsState {
@@ -78,6 +81,7 @@ pub struct StandardDialogsState {
     pub dummy_checkerboard: bool,
 
     pub export_open: bool,
+    export_chain: Option<automation::ExportChain>,
     pub export_path: String,
     pub export_encoding: String,
     pub export_selected_filters: BTreeSet<String>,
@@ -240,6 +244,7 @@ impl Default for StandardDialogsState {
             dummy_checkerboard: true,
 
             export_open: false,
+            export_chain: None,
             export_path: String::new(),
             export_encoding: "UTF-8".to_string(),
             export_selected_filters: BTreeSet::new(),
@@ -695,99 +700,6 @@ fn show_attachments_dialog(
     st.attachments_open = open;
 }
 
-fn show_automation_dialog(
-    egui_ctx: &egui::Context,
-    ctx: &mut AppContext,
-    registry: &mut CommandRegistry,
-    st: &mut StandardDialogsState,
-) {
-    if !st.automation_open {
-        return;
-    }
-    let mut open = st.automation_open;
-    let mut run_cmd: Option<String> = None;
-    let mut reload_all = false;
-    let mut add_path: Option<PathBuf> = None;
-
-    egui::Window::new(tr("Automation Manager"))
-        .open(&mut open)
-        .default_size([600.0, 420.0])
-        .show(egui_ctx, |ui| {
-            ui.horizontal(|ui| {
-                if ui.button(tr("Reload Autoload Scripts")).clicked() {
-                    reload_all = true;
-                }
-                ui.text_edit_singleline(&mut st.automation_script_path);
-                if ui.button(tr("Browse...")).clicked() {
-                    if let Some(p) = native_open_file("Add Lua Script", "Lua Scripts", &["lua"]) {
-                        st.automation_script_path = p.to_string_lossy().into_owned();
-                    }
-                }
-                if ui.button(tr("Add")).clicked() && !st.automation_script_path.trim().is_empty() {
-                    add_path = Some(PathBuf::from(st.automation_script_path.trim()));
-                }
-            });
-            ui.separator();
-
-            ScrollArea::vertical().max_height(280.0).show(ui, |ui| {
-                ui.label(RichText::new(tr("Loaded Scripts:")).strong());
-                for script in ctx.automation.autoload.scripts() {
-                    let info = script.info();
-                    ui.horizontal(|ui| {
-                        let status = if script.is_loaded() { "✓" } else { "✗" };
-                        ui.label(format!("{status} {} ({})", info.name, info.filename.display()));
-                        if let Some(ref err) = info.error {
-                            ui.label(RichText::new(err).color(Color32::LIGHT_RED).small());
-                        }
-                    });
-                }
-                for script in ctx.automation.local.scripts() {
-                    let info = script.info();
-                    ui.horizontal(|ui| {
-                        let status = if script.is_loaded() { "✓" } else { "✗" };
-                        ui.label(format!("[Local] {status} {} ({})", info.name, info.filename.display()));
-                    });
-                }
-
-                ui.separator();
-                ui.label(RichText::new(tr("Registered Macros:")).strong());
-                for m in ctx.automation.all_macros() {
-                    ui.horizontal(|ui| {
-                        ui.label(&m.feature.name);
-                        ui.label(RichText::new(&m.feature.description).small().weak());
-                        if ui.small_button(tr("Run")).clicked() {
-                            run_cmd = Some(m.feature.command_name.clone());
-                        }
-                    });
-                }
-            });
-
-            if !st.automation_status.is_empty() {
-                ui.separator();
-                ui.label(&st.automation_status);
-            }
-        });
-
-    if reload_all {
-        ctx.automation.reload_autoload();
-        ctx.automation.local.reload_all();
-        let n = registry.register_lua_macros(&ctx.automation);
-        st.automation_status = format!("Reloaded autoload scripts ({n} macros registered).");
-    }
-    if let Some(p) = add_path {
-        ctx.automation.add_local_script(&p);
-        let n = registry.register_lua_macros(&ctx.automation);
-        st.automation_status = format!("Added {} ({n} total macros).", p.display());
-    }
-    if let Some(cmd) = run_cmd {
-        match registry.execute(&cmd, ctx) {
-            Ok(()) => st.automation_status = format!("Executed {cmd}"),
-            Err(e) => st.automation_status = format!("Error: {e}"),
-        }
-    }
-    st.automation_open = open;
-}
-
 fn show_autosave_dialog(
     egui_ctx: &egui::Context,
     ctx: &mut AppContext,
@@ -1091,32 +1003,21 @@ fn show_export_dialog(
     st: &mut StandardDialogsState,
 ) {
     if !st.export_open {
+        st.export_chain = None;
         return;
     }
-    let mut open = st.export_open;
+    if st.export_chain.is_none() {
+        automation::open_export(ctx, st);
+    }
+    let mut chain = st.export_chain.take().expect("initialized export chain");
+    let mut open = true;
     let mut run_export = false;
-    let filter_names: Vec<String> = ctx
-        .export_filters
-        .filter_names()
-        .into_iter()
-        .map(String::from)
-        .collect();
-
     egui::Window::new(tr("Export Subtitles"))
         .open(&mut open)
-        .default_size([480.0, 460.0])
+        .default_size([530.0, 465.0])
+        .vscroll(true)
         .show(egui_ctx, |ui| {
-            ui.label(RichText::new(tr("Export Filters:")).strong());
-            for name in &filter_names {
-                let mut checked = st.export_selected_filters.contains(name);
-                if ui.checkbox(&mut checked, name).changed() {
-                    if checked {
-                        st.export_selected_filters.insert(name.clone());
-                    } else {
-                        st.export_selected_filters.remove(name);
-                    }
-                }
-            }
+            chain.show(ui, ctx, &mut st.export_selected_filters);
             ui.separator();
             ui.horizontal(|ui| {
                 ui.label(tr("Text Encoding:"));
@@ -1228,11 +1129,7 @@ fn show_export_dialog(
         if dest.as_os_str().is_empty() {
             st.export_status = "Please choose an output file path.".to_string();
         } else {
-            let mut exporter = AssExporter::new(AssExportFilterRegistry::with_builtins());
-            for f in &st.export_selected_filters {
-                let _ = exporter.add_filter(f);
-            }
-            match exporter.export(ctx.subs.file()) {
+            match chain.apply(ctx, &st.export_selected_filters) {
                 Ok(exported_file) => {
                     if dest
                         .extension()
@@ -1270,7 +1167,11 @@ fn show_export_dialog(
             }
         }
     }
+    if run_export || !open {
+        chain.store(ctx, &st.export_selected_filters, &st.export_encoding);
+    }
     st.export_open = open;
+    st.export_chain = open.then_some(chain);
 }
 
 fn show_fonts_collector_dialog(

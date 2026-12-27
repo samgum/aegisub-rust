@@ -13,7 +13,7 @@
 | Android ARM64 或通用 | `aegisub-rust-android-arm64-v8a`、`aegisub-rust-android-universal` | [打包脚本](../packaging/android/package.sh) 使用 Release 变体，检查签名、ZIP 对齐、包名、原生库和字体。普通 CI 编译 arm64-v8a，Release 另含 armeabi-v7a、x86_64。 |
 | macOS arm64 | `aegisub-rust-macos-arm64` | [打包脚本](../packaging/macos/package.sh) 检查 plist、二进制架构、临时签名及 DMG 完整性。未配置开发者证书和公证。 |
 
-Windows 安装器使用 Inno Setup 6.5+ [自带语言包](https://jrsoftware.org/inno-setup/translations)，可选英文、简体中文和繁体中文。用户级安装提供开始菜单和可选桌面快捷方式。可选文件关联仅向“打开方式”注册 ASS、SSA、SRT、LRC、TTML，保留现有默认程序。Linux 的 `.deb` 依赖由 Ubuntu 构建环境解析，旧版发行版需核对 glibc。tar.gz 包含应用和资源，FFmpeg、图形及音频运行库由系统提供。
+Windows 安装器使用 Inno Setup 6.5+ [官方语言包](https://jrsoftware.org/inno-setup/translations)，工作流按提交号和 SHA-256 校验简繁中文翻译文件，可选英文、简体中文和繁体中文。用户级安装提供开始菜单和可选桌面快捷方式。可选文件关联仅向“打开方式”注册 ASS、SSA、SRT、LRC、TTML，保留现有默认程序。Linux 的 `.deb` 依赖由 Ubuntu 构建环境解析，旧版发行版需核对 glibc。tar.gz 包含应用和资源，FFmpeg、图形及音频运行库由系统提供。
 
 ## Android 签名
 

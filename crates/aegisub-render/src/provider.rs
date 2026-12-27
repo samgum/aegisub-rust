@@ -643,14 +643,14 @@ impl PureRustSubtitlesProvider {
                         .transform
                         .post_concat(Transform::from_translate(sx as f32, sy as f32));
 
-                    let bord =
-                        (item.state.xbord * border_scale_x).max(item.state.ybord * border_scale_y);
-                    if base_style.borderstyle == 1 && bord > 0.05 {
-                        let mut stroke = Stroke::default();
-                        stroke.width = (bord * 2.0) as f32 + item.bold_stroke;
-                        stroke.line_cap = LineCap::Round;
-                        stroke.line_join = LineJoin::Round;
-                        target.stroke_path(path, &paint, &stroke, shad_tf, None);
+                    if base_style.borderstyle == 1 && !item.state.karaoke_hide_outline {
+                        item.outline(
+                            target,
+                            path,
+                            &paint,
+                            shad_tf,
+                            (border_scale_x, border_scale_y),
+                        );
                     }
                     target.fill_path(path, &paint, FillRule::Winding, shad_tf, None);
                 }
@@ -663,11 +663,6 @@ impl PureRustSubtitlesProvider {
                     if item.state.karaoke_hide_outline {
                         continue;
                     }
-                    let bord =
-                        (item.state.xbord * border_scale_x).max(item.state.ybord * border_scale_y);
-                    if bord <= 0.05 {
-                        continue;
-                    }
                     let outline_color = ass_color_to_skia(item.state.outline, fade_mul);
                     if outline_color.alpha() <= 0.0 {
                         continue;
@@ -675,11 +670,13 @@ impl PureRustSubtitlesProvider {
                     let mut paint = Paint::default();
                     paint.set_color(outline_color);
                     paint.anti_alias = true;
-                    let mut stroke = Stroke::default();
-                    stroke.width = (bord * 2.0) as f32 + item.bold_stroke;
-                    stroke.line_cap = LineCap::Round;
-                    stroke.line_join = LineJoin::Round;
-                    target.stroke_path(path, &paint, &stroke, item.transform, None);
+                    item.outline(
+                        target,
+                        path,
+                        &paint,
+                        item.transform,
+                        (border_scale_x, border_scale_y),
+                    );
                 }
             }
 
@@ -1741,6 +1738,45 @@ struct PlacedItem {
 }
 
 impl PlacedItem {
+    fn outline(
+        &self,
+        target: &mut Pixmap,
+        path: &Path,
+        paint: &Paint<'_>,
+        transform: Transform,
+        scale: (f64, f64),
+    ) {
+        let x = (self.state.xbord * scale.0) as f32;
+        let y = (self.state.ybord * scale.1) as f32;
+        if x.max(y) <= 0.05 {
+            return;
+        }
+        let (x, y) = (x + self.bold_stroke * 0.5, y + self.bold_stroke * 0.5);
+        let radius = x.max(y);
+        let stroke = Stroke {
+            width: radius * 2.0,
+            line_cap: LineCap::Round,
+            line_join: LineJoin::Round,
+            ..Default::default()
+        };
+        if (x - y).abs() < 0.01 {
+            target.stroke_path(path, paint, &stroke, transform, None);
+            return;
+        }
+        // The pen becomes elliptical when the outline radii differ. Scale
+        // the contour into pen space first so its original size is preserved.
+        let sx = x.max(0.01) / radius;
+        let sy = y.max(0.01) / radius;
+        let Some(scaled) = path
+            .clone()
+            .transform(Transform::from_scale(1.0 / sx, 1.0 / sy))
+        else {
+            return;
+        };
+        let tr = transform.pre_concat(Transform::from_scale(sx, sy));
+        target.stroke_path(&scaled, paint, &stroke, tr, None);
+    }
+
     fn sweeping(&self) -> bool {
         self.karaoke_fill_frac > 0.0 && self.karaoke_fill_frac < 1.0
     }
@@ -1834,6 +1870,7 @@ pub fn parse_ass_drawing(commands: &str, scale: u32, scale_x: f64, scale_y: f64)
     let mut cmd: Option<char> = None;
     let mut i = 0usize;
     let mut has_open_contour = false;
+    let mut has_segments = false;
 
     let parse_f = |tok: &str| -> Option<f64> { tok.parse::<f64>().ok() };
 
@@ -1865,13 +1902,14 @@ pub fn parse_ass_drawing(commands: &str, scale: u32, scale_x: f64, scale_y: f64)
                         }
                         pb.move_to((x * sx) as f32, (y * sy) as f32);
                         has_open_contour = true;
+                        has_segments = false;
                         i += 2;
                         continue;
                     }
                 }
                 i += 1;
             }
-            Some('l') | Some('p') => {
+            Some('l') => {
                 if i + 1 < tokens.len() {
                     if let (Some(x), Some(y)) = (parse_f(tokens[i]), parse_f(tokens[i + 1])) {
                         if !has_open_contour {
@@ -1879,6 +1917,7 @@ pub fn parse_ass_drawing(commands: &str, scale: u32, scale_x: f64, scale_y: f64)
                             has_open_contour = true;
                         } else {
                             pb.line_to((x * sx) as f32, (y * sy) as f32);
+                            has_segments = true;
                         }
                         i += 2;
                         continue;
@@ -1908,6 +1947,7 @@ pub fn parse_ass_drawing(commands: &str, scale: u32, scale_x: f64, scale_y: f64)
                             (x3 * sx) as f32,
                             (y3 * sy) as f32,
                         );
+                        has_segments = true;
                         i += 6;
                         continue;
                     }
@@ -1915,40 +1955,57 @@ pub fn parse_ass_drawing(commands: &str, scale: u32, scale_x: f64, scale_y: f64)
                 i += 1;
             }
             Some('s') => {
-                // Collect spline control points until next command token
-                let mut pts: Vec<(f32, f32)> = Vec::new();
-                while i + 1 < tokens.len() {
-                    if let (Some(x), Some(y)) = (parse_f(tokens[i]), parse_f(tokens[i + 1])) {
-                        pts.push(((x * sx) as f32, (y * sy) as f32));
-                        i += 2;
-                    } else {
+                // A uniform cubic spline starts at the previous pen. Each
+                // additional pair (including \p extensions) adds one segment.
+                let mut points: Vec<Point> = pb.last_point().into_iter().collect();
+                let first = i;
+                while i < tokens.len() {
+                    if tokens[i].eq_ignore_ascii_case("p") {
+                        i += 1;
+                        continue;
+                    }
+                    let Some(x) = parse_f(tokens[i]) else { break };
+                    let Some(y) = tokens.get(i + 1).and_then(|v| parse_f(v)) else {
                         break;
-                    }
+                    };
+                    points.push(Point::from_xy((x * sx) as f32, (y * sy) as f32));
+                    i += 2;
                 }
-                if !pts.is_empty() {
-                    if !has_open_contour {
-                        pb.move_to(pts[0].0, pts[0].1);
-                        has_open_contour = true;
-                    }
-                    if pts.len() == 1 {
-                        pb.line_to(pts[0].0, pts[0].1);
-                    } else if pts.len() == 2 {
-                        pb.quad_to(pts[0].0, pts[0].1, pts[1].0, pts[1].1);
-                    } else {
-                        // Piecewise quadratic B-spline approximation through midpoints
-                        for k in 0..pts.len() - 1 {
-                            let (x0, y0) = pts[k];
-                            let (x1, y1) = pts[k + 1];
-                            let mx = (x0 + x1) * 0.5;
-                            let my = (y0 + y1) * 0.5;
-                            pb.quad_to(x0, y0, mx, my);
-                        }
-                        let last = pts[pts.len() - 1];
-                        pb.line_to(last.0, last.1);
-                    }
-                } else {
+                if first == i {
                     i += 1;
                 }
+                if points.len() >= 4 {
+                    if tokens
+                        .get(i)
+                        .is_some_and(|token| token.eq_ignore_ascii_case("c"))
+                    {
+                        points.extend_from_within(0..3);
+                    }
+                    // Evaluate the cubic basis at the span endpoints, and
+                    // use the endpoint tangents to obtain Bézier controls.
+                    let endpoint = |a: Point, b: Point, c: Point| {
+                        Point::from_xy((a.x + 4.0 * b.x + c.x) / 6.0, (a.y + 4.0 * b.y + c.y) / 6.0)
+                    };
+                    if !has_open_contour || !has_segments {
+                        let p = endpoint(points[0], points[1], points[2]);
+                        pb.move_to(p.x, p.y);
+                        has_open_contour = true;
+                    }
+                    for span in points.windows(4) {
+                        let (b, c) = (span[1], span[2]);
+                        let p = endpoint(b, c, span[3]);
+                        pb.cubic_to(
+                            (2.0 * b.x + c.x) / 3.0,
+                            (2.0 * b.y + c.y) / 3.0,
+                            (b.x + 2.0 * c.x) / 3.0,
+                            (b.y + 2.0 * c.y) / 3.0,
+                            p.x,
+                            p.y,
+                        );
+                        has_segments = true;
+                    }
+                }
+                cmd = None;
             }
             _ => {
                 i += 1;
@@ -2025,6 +2082,41 @@ mod tests {
         d.text = text.to_string();
         file.events.push(d);
         file
+    }
+
+    #[test]
+    fn closed_drawing_spline_uses_cubic_spans_and_extension_points() {
+        let path =
+            parse_ass_drawing("m 0 0 s 120 0 120 120 0 120 p -60 60 c", 2, 1.0, 1.0).unwrap();
+        let mut count = 0;
+        let mut start = None;
+        let mut end = None;
+        for segment in path.segments() {
+            match segment {
+                tiny_skia::PathSegment::MoveTo(p) => start = Some(p),
+                tiny_skia::PathSegment::CubicTo(_, _, p) => {
+                    count += 1;
+                    end = Some(p);
+                }
+                tiny_skia::PathSegment::Close => {}
+                _ => panic!("spline contains a non-cubic edge"),
+            }
+        }
+        assert_eq!(count, 5);
+        assert_eq!(start, Some(Point::from_xy(50.0, 10.0)));
+        assert_eq!(start, end);
+    }
+
+    #[test]
+    fn outline_uses_independent_horizontal_and_vertical_radii() {
+        let mut renderer = PureRustSubtitlesProvider::without_system_fonts();
+        renderer.load_subtitles(
+            &make_test_file(r"{\an7\pos(100,100)\xbord7\ybord1\shad0\p1}m 0 0 l 100 0 100 50 0 50"),
+            None,
+        );
+        let b = renderer.get_rendered_bounds(1.0, 640, 360);
+        assert!((b.width() - 114).abs() <= 2, "{b:?}");
+        assert!((b.height() - 52).abs() <= 2, "{b:?}");
     }
 
     #[test]

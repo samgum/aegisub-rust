@@ -19,15 +19,32 @@ try {
 }
 
 $iscc = Get-Command iscc.exe -ErrorAction SilentlyContinue
-if (-not $iscc -or -not (Test-Path (Join-Path (Split-Path $iscc.Source) 'Languages\ChineseSimplified.isl'))) {
+if (-not $iscc) {
     $installed = Join-Path ${env:ProgramFiles(x86)} 'Inno Setup 6\ISCC.exe'
-    if (-not (Test-Path (Join-Path (Split-Path $installed) 'Languages\ChineseSimplified.isl'))) {
-        choco upgrade innosetup -y --no-progress
+    if (-not (Test-Path $installed)) {
+        choco install innosetup -y --no-progress
         if ($LASTEXITCODE) { throw 'Inno Setup installation failed' }
     }
     $iscc = Get-Command $installed
 }
-& $iscc.Source "/DAppVersion=$version" "/DPayload=$payload" "packaging/windows/aegisub.iss"
+
+# The runner's Inno Setup 6.7.1 omits both official Chinese translations.
+# Pin the upstream files and refuse to compile if either checksum changes.
+$translations = Join-Path $env:RUNNER_TEMP 'InnoLanguages'
+New-Item -ItemType Directory -Path $translations -Force | Out-Null
+$revision = 'ca07b477ff65c0688714bd7b8179fbd2630183bf'
+$hashes = @{
+    ChineseSimplified  = 'e0b0b350e2245f3c5e65586dfe43d574f6e7f06f2261149aba284954b3fc9a8d'
+    ChineseTraditional = '368a84923b6af835d89ba36e04d1e6a667b2b6afd25f09f243703b337018f6ab'
+}
+foreach ($language in $hashes.Keys) {
+    $file = Join-Path $translations "$language.isl"
+    Invoke-WebRequest -Uri "https://raw.githubusercontent.com/jrsoftware/issrc/$revision/Files/Languages/$language.isl" -OutFile $file -MaximumRetryCount 3
+    if ((Get-FileHash $file -Algorithm SHA256).Hash -ne $hashes[$language]) {
+        throw "Unexpected Inno Setup translation checksum for $language"
+    }
+}
+& $iscc.Source "/DAppVersion=$version" "/DPayload=$payload" "/DTranslations=$translations" "packaging/windows/aegisub.iss"
 if ($LASTEXITCODE) { throw 'Inno Setup compilation failed' }
 
 # Smoke-test the actual installer on this disposable GitHub runner.

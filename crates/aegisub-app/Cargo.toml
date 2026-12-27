@@ -34,6 +34,7 @@ aegisub-ai.workspace = true
 aegisub-tools.workspace = true
 aegisub-i18n.workspace = true
 aegisub-commands.workspace = true
+aegisub-automation.workspace = true
 
 ab_glyph.workspace = true
 regex.workspace = true

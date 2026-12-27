@@ -24,8 +24,8 @@ OutputBaseFilename=Aegisub-Rust-{#AppVersion}-x64-Setup
 
 [Languages]
 Name: "en"; MessagesFile: "compiler:Default.isl"
-Name: "zh_CN"; MessagesFile: "compiler:Languages\ChineseSimplified.isl"
-Name: "zh_TW"; MessagesFile: "compiler:Languages\ChineseTraditional.isl"
+Name: "zh_CN"; MessagesFile: "{#Translations}\ChineseSimplified.isl"
+Name: "zh_TW"; MessagesFile: "{#Translations}\ChineseTraditional.isl"
 
 [CustomMessages]
 en.Associate=Register as an editor for ASS, SSA, SRT, LRC and TTML files

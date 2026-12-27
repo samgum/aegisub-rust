@@ -297,3 +297,35 @@ Cap 4K HDR preview resolution to 1920x1080	将 4K HDR 预览限制为 1920×1080
 Default video zoom (%):	默认视频缩放 %	預設影片縮放 %
 Pan	平移	平移
 Drag to pan, or hold the middle mouse button	拖动画面或按住鼠标中键平移	拖動畫面或按住滑鼠中鍵平移
+Automation Manager	自动化管理器	自動化管理員
+Add Script	添加脚本	新增指令碼
+Add	添加	新增
+Remove	移除	移除
+Autoload	自动加载	自動載入
+Local	本地	本機
+Reload	重新加载	重新載入
+Reload All	全部重载	全部重新載入
+Loaded Scripts:	已加载的脚本	已載入的指令碼
+Registered Macros:	已注册的宏	已註冊的巨集
+Load errors:	加载失败	載入失敗
+Run	运行	執行
+Export Filters:	导出过滤器	匯出篩選器
+Macro is unavailable for this selection.	该宏无法用于当前选区。	此巨集無法用於目前的選取範圍。
+Choose an existing Lua or MoonScript file.	请选择已有的 Lua 或 MoonScript 文件。	請選擇現有的 Lua 或 MoonScript 檔案。
+Export Subtitles	导出字幕	匯出字幕
+Select All	全选	全選
+Select None	全不选	取消全選
+Move Up	上移	上移
+Move Down	下移	下移
+Text Encoding:	文本编码	文字編碼
+Output File:	输出文件	輸出檔案
+Input FPS	输入帧率	輸入幀率
+Output FPS	输出帧率	輸出幀率
+From video	从视频获取	從影片取得
+Variable	可变帧率	可變幀率
+Reverse	反向	反向
+Fix Styles	修复样式	修正樣式
+Transform Framerate	转换帧率	轉換幀率
+Cancelled	已取消	已取消
+Browse...	浏览…	瀏覽…
+Reload Autoload Scripts	重载自动加载脚本	重新載入自動載入的指令碼

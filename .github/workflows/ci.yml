@@ -89,6 +89,10 @@ jobs:
           if-no-files-found: error
           compression-level: 0
 
+      - name: Verify pinned community Automation 4 scripts
+        if: "!cancelled() && steps.package.outcome == 'success'"
+        run: bash crates/aegisub-automation/tests/community.sh
+
   windows:
     name: Windows (x86_64-msvc) — tests, installer and portable ZIP
     runs-on: windows-latest
@@ -101,6 +105,7 @@ jobs:
       - name: Build release binaries
         run: cargo build --release -p aegisub-app -p aegisub-cli
       - name: Package and test installer and portable ZIP
+        id: installer
         shell: pwsh
         run: ./packaging/windows/package.ps1
       - uses: actions/upload-artifact@v4
@@ -110,6 +115,15 @@ jobs:
             dist/*-Setup.exe
             dist/*-portable.zip
           if-no-files-found: error
+          compression-level: 0
+
+      - name: Keep portable build if Setup compilation or installation fails
+        if: failure() && steps.installer.outcome == 'failure'
+        uses: actions/upload-artifact@v4
+        with:
+          name: aegisub-rust-windows-x86_64-portable
+          path: dist/*-portable.zip
+          if-no-files-found: warn
           compression-level: 0
 
   android:

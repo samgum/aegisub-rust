@@ -1,0 +1,22 @@
+name: Windows SGMY reference
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  capture:
+    runs-on: windows-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+      - name: Capture pinned portable C++ reference with an isolated profile
+        shell: pwsh
+        run: ./packaging/windows/reference.ps1
+      - uses: actions/upload-artifact@v4
+        with:
+          name: upstream-reference
+          path: reference/*.png
+          if-no-files-found: error
