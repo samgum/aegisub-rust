@@ -298,7 +298,7 @@ mod tests {
             "{\\b1\\i1}Hello{\\i} still{\\b}"
         );
         assert_eq!(
-            p.to_ass(r#"<font face="Arial" size="24" color="#FF0000">Red <font color="#00FF00">Green</font> Back</font>"#),
+            p.to_ass(r##"<font face="Arial" size="24" color="#FF0000">Red <font color="#00FF00">Green</font> Back</font>"##),
             "{\\fnArial\\fs24\\c&H0000FF&}Red {\\c&H00FF00&}Green{\\c&H0000FF&} Back{\\fn\\fs\\c}"
         );
     }

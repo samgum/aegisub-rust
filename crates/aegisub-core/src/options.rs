@@ -499,7 +499,7 @@ mod tests {
 
     #[test]
     fn options_load_overlay_and_flush() {
-        let defaults = r#"{
+        let defaults = r##"{
             "Limits": { "MRU": 16 },
             "Colour": {
                 "Primary": "rgb(255, 255, 255)",
@@ -515,7 +515,7 @@ mod tests {
                 "Provider": "default",
                 "Recent": [{ "string": "a" }, { "string": "b" }]
             }
-        }"#;
+        }"##;
 
         let dir = tempfile::tempdir().unwrap();
         let cfg_path = dir.path().join("config.json");

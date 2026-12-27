@@ -467,7 +467,7 @@ aegisub.register_macro("Test Modules", "", test_modules)
 
     #[test]
     fn dialog_display_all_controls_and_config_serialization() {
-        let script_src = r#"
+        let script_src = r##"
 script_name = "Dialog & Host Test"
 
 function run_dialog(subs, sel)
@@ -520,7 +520,7 @@ function run_dialog(subs, sel)
 end
 
 aegisub.register_macro("Dialog Test", "", run_dialog)
-"#;
+"##;
 
         let script = LuaScript::from_source("dialog_test.lua", script_src, Vec::new());
         assert!(script.is_loaded(), "err: {:?}", script.info().error);
