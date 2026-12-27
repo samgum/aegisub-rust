@@ -37,6 +37,7 @@ enum AsyncRequest {
     RequestFrame {
         frame: i32,
         version: u64,
+        playback: bool,
         callback: Option<FrameCallback>,
     },
     SetColorSpace {
@@ -49,6 +50,8 @@ enum AsyncRequest {
 ///
 /// Mirrors upstream `AsyncVideoProvider` (`src/async_video_provider.cpp`).
 pub struct AsyncVideoProvider {
+    source_id: u64,
+    error: Arc<Mutex<Option<(i32, String)>>>,
     provider: Arc<dyn VideoProvider>,
     version: Arc<AtomicU64>,
     tx: mpsc::Sender<AsyncRequest>,
@@ -65,6 +68,9 @@ impl AsyncVideoProvider {
         let persistent_callback: Arc<Mutex<Option<FrameCallback>>> = Arc::new(Mutex::new(None));
         let latest_frame: Arc<Mutex<Option<(i32, Arc<VideoFrame>)>>> = Arc::new(Mutex::new(None));
 
+        static NEXT_SOURCE: AtomicU64 = AtomicU64::new(1);
+        let error = Arc::new(Mutex::new(None));
+        let worker_error = Arc::clone(&error);
         let worker_provider = Arc::clone(&provider);
         let worker_version = Arc::clone(&version);
         let worker_cb = Arc::clone(&persistent_callback);
@@ -82,6 +88,7 @@ impl AsyncVideoProvider {
                         AsyncRequest::RequestFrame {
                             frame,
                             version: req_ver,
+                            playback,
                             callback,
                         } => {
                             // Drop stale frame requests when a newer seek has arrived.
@@ -91,16 +98,19 @@ impl AsyncVideoProvider {
 
                             let decoded = worker_provider.get_frame(frame).map(Arc::new);
 
-                            // Check again before publishing to UI so out-of-order stale frames
-                            // never overwrite a newer frame.
-                            if req_ver < worker_version.load(Ordering::Acquire) {
+                            // A busy decoder can finish every playback frame one tick late.
+                            // Keep progress visible while playing. Paused seeks require an exact match.
+                            let superseded = req_ver < worker_version.load(Ordering::Acquire);
+                            if superseded && !playback {
                                 continue;
                             }
+                            *worker_error.lock() = decoded.as_ref().err().map(|e| (frame, e.to_string()));
 
                             if let Ok(ref vf) = decoded {
                                 *worker_latest.lock() = Some((frame, Arc::clone(vf)));
                             }
 
+                            if superseded { continue; }
                             if let Some(cb) = callback {
                                 let res_copy = match &decoded {
                                     Ok(f) => Ok(Arc::clone(f)),
@@ -120,6 +130,8 @@ impl AsyncVideoProvider {
             .ok();
 
         Self {
+            source_id: NEXT_SOURCE.fetch_add(1, Ordering::Relaxed),
+            error,
             provider,
             version,
             tx,
@@ -138,10 +150,21 @@ impl AsyncVideoProvider {
     ///
     /// Returns the monotonic request version assigned to this request.
     pub fn request_frame(&self, frame: i32) -> u64 {
+        self.enqueue(frame, false)
+    }
+
+    pub fn source_id(&self) -> u64 { self.source_id }
+
+    pub fn frame_error(&self, frame: i32) -> Option<String> {
+        self.error.lock().as_ref().filter(|(n,_)| *n == frame).map(|(_,e)| e.clone())
+    }
+
+    fn enqueue(&self, frame: i32, playback: bool) -> u64 {
         let ver = self.version.fetch_add(1, Ordering::AcqRel) + 1;
         let _ = self.tx.send(AsyncRequest::RequestFrame {
             frame,
             version: ver,
+            playback,
             callback: None,
         });
         ver
@@ -153,6 +176,7 @@ impl AsyncVideoProvider {
         let _ = self.tx.send(AsyncRequest::RequestFrame {
             frame,
             version: ver,
+            playback: false,
             callback: Some(callback),
         });
         ver
@@ -381,7 +405,7 @@ impl VideoController {
 
     fn request_current_frame(&self) {
         if let Some(ref prov) = self.provider {
-            prov.request_frame(self.frame_n);
+            prov.enqueue(self.frame_n, self.is_playing);
         }
     }
 

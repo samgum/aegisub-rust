@@ -1,0 +1,141 @@
+"""Run on the throwaway Android emulator in android-smoke.yml only."""
+import re
+import subprocess
+import time
+import xml.etree.ElementTree as ET
+from pathlib import Path
+
+PACKAGE = 'org.sgmy.aegisub.test'
+IME = PACKAGE + '/org.sgmy.aegisub.SmokeIme'
+OUT = Path('android-smoke-output')
+OUT.mkdir(exist_ok=True)
+
+
+def run(*args):
+    return subprocess.check_output(args, timeout=45)
+
+
+def adb(*args):
+    return run('adb', *args).decode('utf-8', 'replace').strip()
+
+
+def shell(*args):
+    return adb('shell', *args)
+
+
+def screen(name):
+    data = run('adb', 'exec-out', 'screencap', '-p')
+    assert data.startswith(b'\x89PNG') and len(data) > 5000
+    (OUT / (name + '.png')).write_bytes(data)
+
+
+def markers():
+    return adb('logcat', '-d', '-v', 'raw', '-s', 'AegisubSmoke:I')
+
+
+def wait(marker, timeout=45):
+    until = time.monotonic() + timeout
+    while time.monotonic() < until:
+        for line in markers().splitlines():
+            if line.startswith(marker):
+                print(line, flush=True)
+                return line
+        time.sleep(0.35)
+    raise TimeoutError(f'Missing {marker}')
+
+
+def choose(name):
+    """Use real DocumentsUI controls, including its Downloads drawer."""
+    time.sleep(1.5)
+    opened_drawer = False
+    for _ in range(12):
+        try:
+            shell('uiautomator', 'dump', '/sdcard/docs.xml')
+            root = ET.fromstring(shell('cat', '/sdcard/docs.xml'))
+        except (ET.ParseError, subprocess.CalledProcessError):
+            time.sleep(1)
+            continue
+        matches = {}
+        for node in root.iter('node'):
+            label = node.get('text') or node.get('content-desc') or ''
+            if name in label or name.split('.')[0] == label:
+                matches['file'] = node
+            if label == 'Downloads' and 'title' in node.get('resource-id', ''):
+                matches['Downloads'] = node
+            if label in ('Show roots', 'Open navigation drawer', 'Show navigation drawer'):
+                matches['drawer'] = node
+        for action in ['file', 'Downloads', 'drawer']:
+            if action not in matches or (action == 'drawer' and opened_drawer):
+                continue
+            x0, y0, x1, y1 = map(int, re.findall(r'\d+', matches[action].get('bounds')))
+            shell('input', 'tap', str((x0 + x1) // 2), str((y0 + y1) // 2))
+            if action == 'file':
+                return
+            if action == 'drawer':
+                opened_drawer = True
+            break
+        time.sleep(0.8)
+    raise RuntimeError('Document picker did not expose ' + name)
+
+
+def main():
+    assert adb('get-state') == 'device'
+    assert shell('getprop', 'ro.kernel.qemu') == '1', 'Use an emulator only'
+    apk, = Path('dist').glob('*-android-x86_64.apk')
+    print(adb('install', str(apk)))
+    shell('settings', 'put', 'secure', 'show_ime_with_hard_keyboard', '1')
+    shell('ime', 'enable', IME)
+    shell('ime', 'set', IME)
+    assert 'SmokeIme' in shell('settings', 'get', 'secure', 'default_input_method')
+    fixture = OUT / 'AegisubSample.ass'
+    fixture.write_text(
+        '[Script Info]\nScriptType: v4.00+\nPlayResX: 640\nPlayResY: 360\n'
+        '[Events]\nFormat: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text\n'
+        'Dialogue: 0,0:00:00.00,0:00:10.00,Default,,0,0,0,,字幕验证 繁體 かな Android\n',
+        encoding='utf-8')
+    movie = Path('AegisubClip.mp4')
+    run('ffmpeg', '-loglevel', 'error', '-f', 'lavfi', '-i', 'testsrc2=size=640x360:rate=24',
+        '-t', '2', '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-y', str(movie))
+    for path in [fixture, movie]:
+        dest = '/sdcard/Download/' + path.name
+        adb('push', str(path), dest)
+        shell('am', 'broadcast', '-a', 'android.intent.action.MEDIA_SCANNER_SCAN_FILE',
+              '-d', 'file://' + dest)
+    adb('logcat', '-c')
+    print(shell('am', 'start', '-W', '-n', PACKAGE + '/org.sgmy.aegisub.MainActivity'))
+    wait('START')
+    choose(fixture.name)
+    wait('SAF_OPEN')
+    _, x, y = wait('EDITOR').split()
+    time.sleep(1)
+    screen('01-edit')
+    shell('input', 'tap', x, y)
+    wait('IME_COMMIT')
+    wait('SAF_SAVE')
+    saved = shell('cat', '/sdcard/Download/' + fixture.name)
+    assert '输入成功' in saved and 'shuru' not in saved
+    assert saved.count('输入成功') == 1 and '繁體' in saved and 'かな' in saved
+    (OUT / 'saved.ass').write_text(saved, encoding='utf-8')
+    time.sleep(1)
+    screen('02-grid')
+    wait('AUDIO_HEAD')
+    time.sleep(1)
+    screen('03-audio')
+    time.sleep(3.5)
+    choose(movie.name)
+    wait('VIDEO_FRAME')
+    time.sleep(1)
+    screen('04-video')
+    assert shell('pidof', PACKAGE)
+    print('Android emulator acceptance passed')
+
+
+try:
+    main()
+except Exception:
+    screen('failure')
+    # Retain crash diagnostics only from this clean CI system.
+    print(adb('logcat', '-b', 'crash', '-d', '-t', '80'))
+    raise
+finally:
+    (OUT / 'markers.txt').write_text(markers(), encoding='utf-8')

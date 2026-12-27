@@ -7,7 +7,9 @@
 use std::collections::HashMap;
 use std::sync::Arc;
 
+mod effects;
 mod face;
+mod overlay;
 use aegisub_ass::{
     parse_alpha_hex, AssDialogue, AssDialogueBlock, AssFile, AssOverrideTag, AssStyle,
 };
@@ -151,6 +153,7 @@ impl Default for LoadedScript {
 /// Includes Noto Sans CJK SC for missing fonts and missing characters.
 pub struct PureRustSubtitlesProvider {
     fonts: Arc<FontResolver>,
+    overlay: parking_lot::Mutex<Option<Arc<overlay::Window>>>,
     script: LoadedScript,
 }
 
@@ -172,6 +175,7 @@ impl PureRustSubtitlesProvider {
         }
         Self {
             fonts: Arc::new(FontResolver::new(system_db)),
+            overlay: Default::default(),
             script: LoadedScript::default(),
         }
     }
@@ -180,6 +184,7 @@ impl PureRustSubtitlesProvider {
     pub fn without_system_fonts() -> Self {
         Self {
             fonts: Arc::new(FontResolver::new(Database::new())),
+            overlay: Default::default(),
             script: LoadedScript::default(),
         }
     }
@@ -190,13 +195,52 @@ impl PureRustSubtitlesProvider {
     pub fn measurement_snapshot(&self) -> Self {
         Self {
             fonts: Arc::clone(&self.fonts),
+            overlay: Default::default(),
             script: LoadedScript::default(),
         }
+    }
+
+    /// Render the Styles dialog preview with the live document's fonts, sharing its
+    /// glyph cache. The returned pixels are premultiplied RGBA in physical pixels.
+    pub fn render_style_preview(
+        &self,
+        style: &AssStyle,
+        text: &str,
+        size: (u32, u32),
+        pixels_per_point: f32,
+    ) -> Option<Vec<u8>> {
+        let (width, height) = size;
+        let mut preview = self.measurement_snapshot();
+        let mut centered = style.clone();
+        centered.name = "Default".into();
+        centered.margin = [0; 3];
+        centered.alignment = 5;
+        let mut line = AssDialogue::new();
+        line.text = format!(r"{{\q2}}{text}");
+        let evaluated = preview.evaluate_line(&line, &centered, 100.0, 5000.0, 1.0, 1.0);
+        let lines = preview.layout_visual_lines(&evaluated.runs, f64::INFINITY, 2, 1.0, 1.0);
+        let pad = 2.0 * (style.outline_w + style.shadow_w.abs() + 3.0);
+        let w = lines.iter().map(|line| line.width).fold(0.0, f64::max) + pad;
+        let h = lines.iter().map(|line| line.height).sum::<f64>() + pad;
+        let (sin, cos) = style.angle.to_radians().sin_cos();
+        // Use the normal script scale unless the sample would be clipped.
+        let zoom = f64::from(pixels_per_point)
+            .min(width as f64 / (w * cos.abs() + h * sin.abs()))
+            .min(height as f64 / (h * cos.abs() + w * sin.abs()))
+            .max(0.001);
+        preview.script.play_res_x = (width as f64 / zoom).ceil() as i32;
+        preview.script.play_res_y = (height as f64 / zoom).ceil() as i32;
+        preview.script.styles.insert("default".into(), centered);
+        preview.script.events.push(line);
+        preview
+            .render_to_pixmap(0.1, width, height)
+            .map(Pixmap::take)
     }
 
     /// Load raw TTF/OTF/TTC font bytes directly into this provider.
     pub fn load_font_data(&mut self, data: Vec<u8>) {
         Arc::make_mut(&mut self.fonts).add_font(data);
+        *self.overlay.get_mut() = None;
     }
 
     /// Render all active lines at `time_sec` into a premultiplied RGBA8 `Pixmap`.
@@ -204,26 +248,38 @@ impl PureRustSubtitlesProvider {
         if width == 0 || height == 0 {
             return None;
         }
-        let mut canvas = Pixmap::new(width, height)?;
         let time_ms = (time_sec * 1000.0 + 1e-6).floor() as i32;
 
-        // Collect active non-comment events sorted stably by layer (then file order).
-        let mut active: Vec<(usize, &AssDialogue)> = self
-            .script
-            .events
-            .iter()
-            .enumerate()
-            .filter(|(_, ev)| !ev.comment && time_ms >= ev.start.ms() && time_ms < ev.end.ms())
-            .collect();
+        let (_, _, active) = self.event_window(time_ms);
+        self.render_active(time_ms, width, height, &active)
+    }
 
+    fn render_active(
+        &self,
+        time_ms: i32,
+        width: u32,
+        height: u32,
+        active: &[usize],
+    ) -> Option<Pixmap> {
         if active.is_empty() {
-            return Some(canvas);
+            return None;
         }
-
-        active.sort_by_key(|&(idx, ev)| (ev.layer, idx));
-
-        for (_, ev) in active {
-            self.render_dialogue_line(&mut canvas, ev, time_ms, self.script.wrap_style);
+        let mut canvas = Pixmap::new(width, height)?;
+        let mut layer = None;
+        let mut occupied = Vec::new();
+        for &index in active {
+            let ev = &self.script.events[index];
+            if layer != Some(ev.layer) {
+                occupied.clear();
+                layer = Some(ev.layer);
+            }
+            self.render_dialogue_line(
+                &mut canvas,
+                ev,
+                time_ms,
+                self.script.wrap_style,
+                &mut occupied,
+            );
         }
 
         Some(canvas)
@@ -240,8 +296,12 @@ impl PureRustSubtitlesProvider {
         let Some(mut canvas) = Pixmap::new(resolution.0, resolution.1) else {
             return RenderedBounds::default();
         };
-        let wrap = if disable_wrap { 2 } else { self.script.wrap_style };
-        self.render_dialogue_line(&mut canvas, line, time_ms, wrap);
+        let wrap = if disable_wrap {
+            2
+        } else {
+            self.script.wrap_style
+        };
+        self.render_dialogue_line(&mut canvas, line, time_ms, wrap, &mut Vec::new());
         compute_pixmap_bounds(&canvas)
     }
 
@@ -251,6 +311,7 @@ impl PureRustSubtitlesProvider {
         line: &AssDialogue,
         time_ms: i32,
         default_wrap: i32,
+        occupied: &mut Vec<LineBox>,
     ) {
         let width = canvas.width();
         let height = canvas.height();
@@ -337,7 +398,7 @@ impl PureRustSubtitlesProvider {
         let v_align = (alignment - 1) / 3; // 0 = bottom, 1 = middle, 2 = top
 
         // Anchor point in video coordinates.
-        let (anchor_x, anchor_y) = if let Some((px, py)) = evaluated.pos {
+        let (anchor_x, mut anchor_y) = if let Some((px, py)) = evaluated.pos {
             (px * scale_x, py * scale_y)
         } else {
             let ax = match h_align {
@@ -353,11 +414,41 @@ impl PureRustSubtitlesProvider {
             (ax, ay)
         };
 
-        let block_top = match v_align {
+        let mut block_top = match v_align {
             0 => anchor_y - total_height,
             1 => anchor_y - total_height * 0.5,
             _ => anchor_y,
         };
+
+        // Explicit positions and animation origins are author-controlled.
+        // Other simultaneously active lines in one layer stack independently
+        // of explicitly positioned signs and of other layers.
+        if evaluated.pos.is_none() && evaluated.org.is_none() && max_visual_w > 0.0 {
+            let left = match h_align {
+                0 => anchor_x,
+                1 => anchor_x - max_visual_w * 0.5,
+                _ => anchor_x - max_visual_w,
+            };
+            let mut area = LineBox {
+                left,
+                top: block_top,
+                width: max_visual_w,
+                height: total_height,
+            };
+            for _ in 0..occupied.len() {
+                let Some(other) = occupied.iter().find(|other| area.intersects(other)) else {
+                    break;
+                };
+                area.top = if v_align == 0 {
+                    other.top - area.height
+                } else {
+                    other.top + other.height
+                };
+            }
+            anchor_y += area.top - block_top;
+            block_top = area.top;
+            occupied.push(area);
+        }
 
         let (org_x, org_y) = match evaluated.org {
             Some((ox, oy)) => (ox * scale_x, oy * scale_y),
@@ -365,13 +456,26 @@ impl PureRustSubtitlesProvider {
         };
 
         // Determine if we need a line-local pixmap (for blur/be or clean compositing).
-        let max_blur = evaluated
+        let blur = evaluated
             .runs
             .iter()
-            .map(|r| r.state().blur.max(r.state().be as f64 * 0.7))
-            .fold(0.0_f64, f64::max);
-
-        let needs_layer = max_blur > 0.05 || clip_mask.is_some();
+            .map(|r| r.state().blur)
+            .fold(0.0_f64, f64::max)
+            * scale_y;
+        let be = evaluated
+            .runs
+            .iter()
+            .map(|r| r.state().be)
+            .max()
+            .unwrap_or(0) as usize;
+        let needs_filter = blur > 0.05 || be > 0;
+        let filter_border = needs_filter
+            && base_style.borderstyle == 1
+            && evaluated
+                .runs
+                .iter()
+                .all(|run| run.state().xbord.max(run.state().ybord) > 0.05);
+        let needs_layer = needs_filter || clip_mask.is_some();
         let mut line_pixmap_storage = if needs_layer {
             Pixmap::new(width, height)
         } else {
@@ -510,6 +614,15 @@ impl PureRustSubtitlesProvider {
                 cursor_y += vl.height;
             }
 
+            for item in &mut placed_items {
+                if item.state.frx.abs() > 1e-4 || item.state.fry.abs() > 1e-4 {
+                    item.path = item.path.take().and_then(|path| {
+                        effects::project(path, &item.state, item.transform, (org_x, org_y), scale_y)
+                    });
+                    item.transform = Transform::identity();
+                }
+            }
+
             // Pass 1: Drop shadows
             if base_style.borderstyle != 3 {
                 for item in &placed_items {
@@ -528,7 +641,7 @@ impl PureRustSubtitlesProvider {
                     paint.anti_alias = true;
                     let shad_tf = item
                         .transform
-                        .pre_concat(Transform::from_translate(sx as f32, sy as f32));
+                        .post_concat(Transform::from_translate(sx as f32, sy as f32));
 
                     let bord =
                         (item.state.xbord * border_scale_x).max(item.state.ybord * border_scale_y);
@@ -568,6 +681,12 @@ impl PureRustSubtitlesProvider {
                     stroke.line_join = LineJoin::Round;
                     target.stroke_path(path, &paint, &stroke, item.transform, None);
                 }
+            }
+
+            // When a border exists ASS blurs the border/shadow layer only.
+            // Preserve the sharp body of each character on top of it.
+            if filter_border {
+                effects::filter(target, blur, be);
             }
 
             // Pass 3: \kf and \K sweep across the whole active syllable, even
@@ -648,9 +767,8 @@ impl PureRustSubtitlesProvider {
 
         // Apply optional blur and composite line layer onto main canvas with clip mask.
         if let Some(mut layer) = line_pixmap_storage {
-            if max_blur > 0.05 {
-                let radius = (max_blur * scale_y.max(0.5)).round().clamp(1.0, 24.0) as usize;
-                box_blur_pixmap(&mut layer, radius);
+            if needs_filter && !filter_border {
+                effects::filter(&mut layer, blur, be);
             }
             let paint = PixmapPaint {
                 opacity: 1.0,
@@ -1319,6 +1437,7 @@ impl SubtitlesProvider for PureRustSubtitlesProvider {
         };
 
         FontResolver::sync(&mut self.fonts, &file.attachments);
+        *self.overlay.get_mut() = None;
 
         self.script = LoadedScript {
             play_res_x,
@@ -1334,53 +1453,7 @@ impl SubtitlesProvider for PureRustSubtitlesProvider {
         if frame.is_empty() {
             return;
         }
-        let Some(pixmap) = self.render_to_pixmap(time_sec, frame.width, frame.height) else {
-            return;
-        };
-
-        let w = frame.width as usize;
-        let h = frame.height as usize;
-        let src = pixmap.data();
-
-        for y in 0..h {
-            let dst_y = if frame.flipped { h - 1 - y } else { y };
-            let dst_row_start = dst_y * frame.pitch;
-            let dst_row_end = dst_row_start + w * 4;
-            if dst_row_end > frame.data.len() {
-                continue;
-            }
-            let dst_row = &mut frame.data[dst_row_start..dst_row_end];
-            let src_row = &src[y * w * 4..(y + 1) * w * 4];
-
-            for x in 0..w {
-                let i = x * 4;
-                let pa = src_row[i + 3] as u32;
-                if pa == 0 {
-                    continue;
-                }
-                let pr = src_row[i] as u32;
-                let pg = src_row[i + 1] as u32;
-                let pb = src_row[i + 2] as u32;
-
-                if pa == 255 {
-                    dst_row[i] = pb as u8;
-                    dst_row[i + 1] = pg as u8;
-                    dst_row[i + 2] = pr as u8;
-                    dst_row[i + 3] = 255;
-                } else {
-                    let inv_a = 255 - pa;
-                    let db = dst_row[i] as u32;
-                    let dg = dst_row[i + 1] as u32;
-                    let dr = dst_row[i + 2] as u32;
-                    let da = dst_row[i + 3] as u32;
-
-                    dst_row[i] = (pb + (db * inv_a + 127) / 255).min(255) as u8;
-                    dst_row[i + 1] = (pg + (dg * inv_a + 127) / 255).min(255) as u8;
-                    dst_row[i + 2] = (pr + (dr * inv_a + 127) / 255).min(255) as u8;
-                    dst_row[i + 3] = (pa + (da * inv_a + 127) / 255).min(255) as u8;
-                }
-            }
-        }
+        self.blend_at(frame, (time_sec * 1000.0 + 1e-6).floor() as i32);
     }
 
     fn get_rendered_bounds(&self, time_sec: f64, width: u32, height: u32) -> RenderedBounds {
@@ -1610,6 +1683,22 @@ impl LayoutItem {
     }
 }
 
+struct LineBox {
+    left: f64,
+    top: f64,
+    width: f64,
+    height: f64,
+}
+
+impl LineBox {
+    fn intersects(&self, other: &Self) -> bool {
+        self.left < other.left + other.width
+            && self.left + self.width > other.left
+            && self.top < other.top + other.height - 1e-6
+            && self.top + self.height > other.top + 1e-6
+    }
+}
+
 struct VisualLine {
     items: Vec<LayoutItem>,
     width: f64,
@@ -1664,12 +1753,7 @@ fn ass_color_to_skia(color: Color, fade_mul: f64) -> SkiaColor {
 }
 
 fn build_line_transform(state: &RunState, org_x: f64, org_y: f64) -> Transform {
-    if state.frz.abs() < 1e-4
-        && state.frx.abs() < 1e-4
-        && state.fry.abs() < 1e-4
-        && state.fax.abs() < 1e-4
-        && state.fay.abs() < 1e-4
-    {
+    if state.frz.abs() < 1e-4 && state.fax.abs() < 1e-4 && state.fay.abs() < 1e-4 {
         return Transform::identity();
     }
 
@@ -1680,13 +1764,6 @@ fn build_line_transform(state: &RunState, org_x: f64, org_y: f64) -> Transform {
     // ASS \frz is counterclockwise; screen Y is downward so screen rotation is -frz.
     if state.frz.abs() >= 1e-4 {
         t = t.pre_concat(Transform::from_rotate(-state.frz as f32));
-    }
-
-    // Approximate 3D \frx / \fry foreshortening via cosine scaling.
-    if state.frx.abs() >= 1e-4 || state.fry.abs() >= 1e-4 {
-        let sx = state.fry.to_radians().cos() as f32;
-        let sy = state.frx.to_radians().cos() as f32;
-        t = t.pre_concat(Transform::from_scale(sx, sy));
     }
 
     // Horizontal/vertical shear (\fax, \fay).
@@ -1885,65 +1962,6 @@ pub fn parse_ass_drawing(commands: &str, scale: u32, scale_x: f64, scale_y: f64)
     pb.finish()
 }
 
-/// Fast separable 2-pass box blur on a premultiplied RGBA8 `Pixmap`.
-fn box_blur_pixmap(pixmap: &mut Pixmap, radius: usize) {
-    let w = pixmap.width() as usize;
-    let h = pixmap.height() as usize;
-    if w == 0 || h == 0 || radius == 0 {
-        return;
-    }
-
-    let data = pixmap.data_mut();
-    let mut temp = vec![0u8; data.len()];
-    let kernel = (radius * 2 + 1) as u32;
-
-    // Horizontal pass
-    for y in 0..h {
-        let row_off = y * w * 4;
-        for x in 0..w {
-            let mut sum = [0u32; 4];
-            let x_start = x.saturating_sub(radius);
-            let x_end = (x + radius).min(w - 1);
-            let count = (x_end - x_start + 1) as u32;
-            for sx in x_start..=x_end {
-                let idx = row_off + sx * 4;
-                sum[0] += data[idx] as u32;
-                sum[1] += data[idx + 1] as u32;
-                sum[2] += data[idx + 2] as u32;
-                sum[3] += data[idx + 3] as u32;
-            }
-            let denom = count.max(1).min(kernel);
-            let dst = row_off + x * 4;
-            temp[dst] = (sum[0] / denom) as u8;
-            temp[dst + 1] = (sum[1] / denom) as u8;
-            temp[dst + 2] = (sum[2] / denom) as u8;
-            temp[dst + 3] = (sum[3] / denom) as u8;
-        }
-    }
-
-    // Vertical pass
-    for y in 0..h {
-        let y_start = y.saturating_sub(radius);
-        let y_end = (y + radius).min(h - 1);
-        let denom = (y_end - y_start + 1) as u32;
-        for x in 0..w {
-            let mut sum = [0u32; 4];
-            for sy in y_start..=y_end {
-                let idx = (sy * w + x) * 4;
-                sum[0] += temp[idx] as u32;
-                sum[1] += temp[idx + 1] as u32;
-                sum[2] += temp[idx + 2] as u32;
-                sum[3] += temp[idx + 3] as u32;
-            }
-            let dst = (y * w + x) * 4;
-            data[dst] = (sum[0] / denom) as u8;
-            data[dst + 1] = (sum[1] / denom) as u8;
-            data[dst + 2] = (sum[2] / denom) as u8;
-            data[dst + 3] = (sum[3] / denom) as u8;
-        }
-    }
-}
-
 /// Compute tight non-zero alpha bounding box and merged vertical bands (`gap <= 3 px`).
 pub(crate) fn compute_pixmap_bounds(pixmap: &Pixmap) -> RenderedBounds {
     let w = pixmap.width() as usize;
@@ -1960,19 +1978,7 @@ pub(crate) fn compute_pixmap_bounds(pixmap: &Pixmap) -> RenderedBounds {
 
     for y in 0..h {
         let row = &data[y * w * 4..(y + 1) * w * 4];
-        let mut row_left: Option<usize> = None;
-        let mut row_right: usize = 0;
-
-        for x in 0..w {
-            if row[x * 4 + 3] > 0 {
-                if row_left.is_none() {
-                    row_left = Some(x);
-                }
-                row_right = x + 1;
-            }
-        }
-
-        if let Some(rl) = row_left {
+        if let Some((rl, row_right)) = overlay::ink_span(row) {
             has_pixels = true;
             left = left.min(rl as i32);
             right = right.max(row_right as i32);
@@ -2019,6 +2025,118 @@ mod tests {
         d.text = text.to_string();
         file.events.push(d);
         file
+    }
+
+    #[test]
+    fn playback_cache_handles_seek_resize_flips_edits_and_animation() {
+        let mut provider = PureRustSubtitlesProvider::without_system_fonts();
+        let mut file = make_test_file("静止");
+        provider.load_subtitles(&file, None);
+        let render = |provider: &PureRustSubtitlesProvider, t, w, flipped| {
+            let mut frame = VideoFrame::new_blank(w, 360, false);
+            frame.flipped = flipped;
+            provider.render(&mut frame, t);
+            frame
+        };
+        assert!(provider.render_to_pixmap(6.0, 640, 360).is_none());
+        let empty = render(&provider, 6.0, 640, false);
+        assert_eq!(empty, VideoFrame::new_blank(640, 360, false));
+        let first = render(&provider, 1.0, 640, false);
+        assert_ne!(first, empty);
+        let cache = provider.overlay.lock().clone().unwrap();
+        assert_eq!(first, render(&provider, 2.0, 640, false));
+        assert!(Arc::ptr_eq(
+            &cache,
+            provider.overlay.lock().as_ref().unwrap()
+        ));
+        let flipped = render(&provider, 2.0, 640, true);
+        assert!(first
+            .data
+            .chunks_exact(first.pitch)
+            .eq(flipped.data.chunks_exact(flipped.pitch).rev()));
+        let _ = render(&provider, 2.0, 800, false);
+        assert!(!Arc::ptr_eq(
+            &cache,
+            provider.overlay.lock().as_ref().unwrap()
+        ));
+        assert_eq!(render(&provider, 5.0, 640, false), empty);
+        assert_eq!(render(&provider, 0.0, 640, false), first);
+        file.events[0].text = r"{\move(120,180,500,180)}动画".into();
+        provider.load_subtitles(&file, None);
+        assert!(provider.overlay.lock().is_none());
+        assert_ne!(
+            render(&provider, 1.0, 640, false),
+            render(&provider, 3.0, 640, false)
+        );
+    }
+
+    #[test]
+    fn simultaneous_dialogues_stack_only_on_the_same_layer() {
+        let mut file = make_test_file("Same layer");
+        let mut renderer = PureRustSubtitlesProvider::without_system_fonts();
+        renderer.load_subtitles(&file, None);
+        let one = renderer.get_rendered_bounds(1.0, 640, 360);
+        file.events.push(file.events[0].clone());
+        renderer.load_subtitles(&file, None);
+        let stacked = renderer.get_rendered_bounds(1.0, 640, 360);
+        assert!(stacked.height() > one.height());
+        assert_eq!(stacked.bottom, one.bottom);
+        file.events[1].layer = 1;
+        renderer.load_subtitles(&file, None);
+        assert_eq!(renderer.get_rendered_bounds(1.0, 640, 360), one);
+    }
+
+    #[test]
+    fn perspective_projects_opposing_edges_at_different_scales() {
+        let file = make_test_file(
+            r"{\an5\org(320,180)\pos(320,180)\frx45\shad0\bord0\p1}m 0 0 l 140 0 140 100 0 100",
+        );
+        let mut provider = PureRustSubtitlesProvider::without_system_fonts();
+        provider.load_subtitles(&file, None);
+        let image = provider.render_to_pixmap(1.0, 640, 360).unwrap();
+        let row = |y: usize| {
+            image.pixels()[y * 640..(y + 1) * 640]
+                .iter()
+                .filter(|pixel| pixel.alpha() > 0)
+                .count()
+        };
+        assert!(row(160) > 100);
+        assert!(row(200) > row(160) + 8);
+    }
+
+    #[test]
+    fn blur_softens_the_border_but_keeps_opaque_fills_sharp() {
+        let file =
+            make_test_file(r"{\an7\pos(40,40)\bord3\shad0\blur3\be1\p1}m 0 0 l 100 0 100 60 0 60");
+        let mut provider = PureRustSubtitlesProvider::without_system_fonts();
+        provider.load_subtitles(&file, None);
+        let image = provider.render_to_pixmap(1.0, 640, 360).unwrap();
+        let edge = image.pixels()[70 * 640 + 34].alpha();
+        assert!(edge > 0 && edge < 255);
+        assert_eq!(image.pixels()[70 * 640 + 41].red(), 255);
+    }
+
+    #[test]
+    fn style_preview_renders_draft_without_mutating_the_document() {
+        let file = make_test_file("Document");
+        let mut provider = PureRustSubtitlesProvider::without_system_fonts();
+        provider.load_subtitles(&file, None);
+        let before = provider.get_rendered_bounds(1.0, 640, 360);
+        let mut draft = file.styles[0].clone();
+        draft.primary = Color::rgb(255, 0, 0);
+        let sample = |style| {
+            provider
+                .render_style_preview(style, "字幕", (320, 96), 1.0)
+                .unwrap()
+        };
+        let red = sample(&draft);
+        assert!(red
+            .chunks_exact(4)
+            .any(|p| p[0] > 200 && p[1] == 0 && p[2] == 0));
+        draft.angle = 25.0;
+        draft.italic = true;
+        assert_ne!(red, sample(&draft));
+        assert_eq!(before, provider.get_rendered_bounds(1.0, 640, 360));
     }
 
     #[test]

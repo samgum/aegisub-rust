@@ -26,6 +26,8 @@ use crate::ui::icons::IconCache;
 #[derive(Default)]
 pub struct VideoBoxState {
     pub texture: Option<TextureHandle>,
+    source_id: u64,
+    synced_frame: i32,
     pub last_frame_n: i32,
     pub last_commit_id: i32,
     pub last_frame_size: (u32, u32),
@@ -40,6 +42,8 @@ impl VideoBoxState {
     pub fn new() -> Self {
         Self {
             texture: None,
+            source_id: 0,
+            synced_frame: -1,
             last_frame_n: -1,
             last_commit_id: -1,
             last_frame_size: (0, 0),
@@ -553,45 +557,36 @@ pub fn show_video_box(
             let time_ms = ctx.video.time_at_frame(frame_n, TimeMode::Exact);
             let commit_id = ctx.subs.commit_id();
 
-            // Refresh composited GPU texture when frame or subtitles change
-            if state.texture.is_none()
-                || state.last_frame_n != frame_n
-                || state.last_commit_id != commit_id
-            {
-                let mut frame: VideoFrame = ctx
-                    .video
-                    .async_provider()
-                    .and_then(|ap| {
-                        ap.latest_frame()
-                            .filter(|(n, _)| *n == frame_n)
-                            .map(|(_, f)| (*f).clone())
-                            .or_else(|| ap.get_frame_sync(frame_n).ok())
-                    })
-                    .unwrap_or_else(|| {
-                        let (dw, dh) = ctx.video.display_resolution();
-                        VideoFrame::new_blank(dw.max(16), dh.max(16), false)
-                    });
-
-                ctx.subs_provider
-                    .render(&mut frame, time_ms as f64 / 1000.0);
-
-                let rgba = frame.to_rgba();
-                let img = ColorImage::from_rgba_unmultiplied(
-                    [frame.width as usize, frame.height as usize],
-                    &rgba,
-                );
-                if let Some(ref mut tex) = state.texture {
-                    tex.set(img, TextureOptions::LINEAR);
-                } else {
-                    state.texture = Some(ui.ctx().load_texture(
-                        "aegisub_video_frame",
-                        img,
-                        TextureOptions::LINEAR,
-                    ));
+            // Never run FFmpeg or wait for the worker on the UI thread.
+            let provider = ctx.video.async_provider().expect("loaded video");
+            if state.source_id != provider.source_id() {
+                state.source_id = provider.source_id();
+                state.invalidate();
+                state.texture = None;
+                state.synced_frame = -1;
+                let repaint = ui.ctx().clone();
+                provider.set_frame_callback(Some(std::sync::Arc::new(move |_, _| repaint.request_repaint())));
+            }
+            let ready = provider.latest_frame().filter(|(n, _)| {
+                *n == frame_n || (ctx.video.is_playing() && *n <= frame_n && *n >= state.last_frame_n)
+            });
+            if let Some((decoded_n, source)) = ready {
+                if state.texture.is_none() || state.last_frame_n != decoded_n || state.last_commit_id != commit_id {
+                    let pts = ctx.video.time_at_frame(decoded_n, TimeMode::Exact);
+                    let mut frame: VideoFrame = (*source).clone();
+                    ctx.subs_provider.render(&mut frame, pts as f64 / 1000.0);
+                    let img = frame_image(&frame);
+                    if let Some(tex) = state.texture.as_mut() {
+                        tex.set(img, TextureOptions::LINEAR);
+                    } else {
+                        state.texture = Some(ui.ctx().load_texture("aegisub_video_frame", img, TextureOptions::LINEAR));
+                    }
+                    state.last_frame_n = decoded_n;
+                    state.last_commit_id = commit_id;
+                    state.last_frame_size = (frame.width.max(1), frame.height.max(1));
                 }
-                state.last_frame_n = frame_n;
-                state.last_commit_id = commit_id;
-                state.last_frame_size = (frame.width.max(1), frame.height.max(1));
+            } else if let Some(error) = provider.frame_error(frame_n) {
+                ctx.set_status(error);
             }
 
             // Compute fitted display rect respecting zoom & aspect ratio
@@ -675,22 +670,23 @@ pub fn show_video_box(
                 Vector2D::new(sw_f, sh_f),
             );
 
-            if state.last_synced_commit != commit_id
+            if state.synced_frame != frame_n || state.last_synced_commit != commit_id
                 || state.last_synced_active != ctx.selection.active_line_idx
             {
                 let active_idx = ctx.selection.active_line_idx;
                 let mut vis_lines = Vec::new();
                 for (i, ev) in ctx.subs.file().events.iter().enumerate() {
-                    let is_sel = ctx.selection.is_selected(i);
                     let is_act = active_idx == Some(i);
                     let visible = !ev.comment && ev.start.ms() <= time_ms && time_ms < ev.end.ms();
-                    if is_sel || is_act || visible {
+                    if is_act || visible {
+                        let is_sel = ctx.selection.is_selected(i);
                         vis_lines.push(extract_visual_line_state(
                             i, ev, is_sel, is_act, sw_f, sh_f,
                         ));
                     }
                 }
                 ctx.visual_tool.set_lines(vis_lines, time_ms);
+                state.synced_frame = frame_n;
                 state.last_synced_commit = commit_id;
                 state.last_synced_active = active_idx;
             }
@@ -809,7 +805,7 @@ pub fn show_video_box(
                     let target = (frac * denom).round() as i32;
                     if target != frame_n {
                         ctx.video.jump_to_frame(target);
-                        ctx.sync_audio_keyframes_and_video_pos();
+                        ctx.sync_video_position();
                     }
                 }
             }
@@ -962,4 +958,16 @@ fn zoom_can_exceed_the_canvas_without_stretching_or_panning_past_edges() {
     let enlarged = preview_rect(canvas, source, 2.0, egui::vec2(9999.0, 9999.0));
     assert_eq!(enlarged.size(), fit.size() * 4.0);
     assert_eq!(enlarged.min, canvas.min);
+}
+
+/// Single pass from BGRA, retaining stride/flip support for platform decoders.
+fn frame_image(frame: &VideoFrame) -> ColorImage {
+    let size = [frame.width as usize, frame.height as usize];
+    if frame.flipped || frame.pitch != size[0] * 4 || frame.data.len() != frame.pitch * size[1] {
+        return ColorImage::from_rgba_unmultiplied(size, &frame.to_rgba());
+    }
+    let pixels = frame.data.chunks_exact(4)
+        .map(|p| Color32::from_rgba_unmultiplied(p[2], p[1], p[0], p[3]))
+        .collect();
+    ColorImage { size, pixels }
 }

@@ -78,7 +78,14 @@ pub(super) fn filter(layer: &mut Pixmap, sigma: f64, edge_passes: usize) {
             filter_strip(src, dst, w, 4, 4, kernel);
         }
         for column in 0..w {
-            filter_strip(&tmp[column * 4..], &mut data[column * 4..], h, w * 4, pitch, kernel);
+            filter_strip(
+                &tmp[column * 4..],
+                &mut data[column * 4..],
+                h,
+                w * 4,
+                pitch,
+                kernel,
+            );
         }
     };
     if sigma > 0.05 {
@@ -100,7 +107,14 @@ pub(super) fn filter(layer: &mut Pixmap, sigma: f64, edge_passes: usize) {
 }
 
 // Use fixed-point weights. Pixels past the frame edges are transparent.
-fn filter_strip(src: &[u8], dst: &mut [u8], len: usize, step: usize, out_step: usize, kernel: &[u32]) {
+fn filter_strip(
+    src: &[u8],
+    dst: &mut [u8],
+    len: usize,
+    step: usize,
+    out_step: usize,
+    kernel: &[u32],
+) {
     let radius = kernel.len() - 1;
     for index in 0..len {
         let mut channels = [32768u32; 4];

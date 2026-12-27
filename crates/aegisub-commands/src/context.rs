@@ -721,7 +721,9 @@ impl AppContext {
         {
             let cs = self.subs.file().get_ycbcr_matrix();
             let prov = aegisub_video::FfmpegVideoProvider::open(path, cs)?;
-            self.attach_video_provider(Arc::new(prov), Some(path.to_path_buf()));
+            let mb = self.options.get_int("Provider/Video/Cache/Size").unwrap_or(128).clamp(0,4096) as usize;
+            let cached = aegisub_video::VideoProviderCache::new(Arc::new(prov), mb);
+            self.attach_video_provider(Arc::new(cached), Some(path.to_path_buf()));
             self.set_status(format!("Loaded video: {}", path.display()));
             Ok(())
         }
@@ -918,6 +920,11 @@ impl AppContext {
         };
         self.audio_dialogue_timing.set_keyframes_ms(kfs_ms.clone());
         self.audio_karaoke_timing.set_keyframes_ms(kfs_ms);
+        self.sync_video_position();
+    }
+
+    /// Cursor-only update. Keyframe timestamps only change when media or timecodes change.
+    pub fn sync_video_position(&mut self) {
 
         let vf = if self.video.is_loaded() {
             let f = self.video.frame_n();

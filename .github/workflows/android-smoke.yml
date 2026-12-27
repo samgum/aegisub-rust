@@ -1,0 +1,64 @@
+name: Android emulator acceptance
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  emulator:
+    name: Android API 35 x86_64 — SAF, IME, audio and video
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      SINGLE_ABI: x86_64
+      CARGO_PROFILE_RELEASE_LTO: "false"
+      CARGO_PROFILE_RELEASE_CODEGEN_UNITS: 8
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.10.2'
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: x86_64-linux-android
+      - uses: Swatinem/rust-cache@v2
+      - name: Prepare test-only input method and Android emulator
+        run: |
+          test -c /dev/kvm
+          sudo chown "$(id -un)" /dev/kvm
+          sudo apt-get update
+          sudo apt-get install -y ffmpeg
+          ndk=$(find "$ANDROID_HOME/ndk" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -1)
+          test -d "$ndk"
+          echo "ANDROID_NDK_HOME=$ndk" >> "$GITHUB_ENV"
+          echo "ANDROID_NDK_ROOT=$ndk" >> "$GITHUB_ENV"
+          test ! -e android/app/src/release
+          cp -R android/smoke/ime android/app/src/release
+          cargo install cargo-ndk --version 4.1.2 --locked
+      - name: Build and sign isolated emulator APK
+        run: |
+          cargo ndk -t x86_64 --platform 24 -o android/app/src/main/jniLibs build \
+            --release -p aegisub-app --lib --no-default-features --features android-smoke
+          bash packaging/android/package.sh
+      - name: Install APK and exercise Android platform integrations
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 35
+          arch: x86_64
+          target: google_apis
+          profile: pixel_6
+          disable-animations: true
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -no-boot-anim -noaudio -camera-back none
+          script: python3 android/smoke/run.py
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: android-emulator-evidence
+          path: android-smoke-output/
+          if-no-files-found: warn

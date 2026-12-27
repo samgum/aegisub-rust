@@ -614,8 +614,53 @@ pub fn list_mkv_subtitle_tracks_from_bytes(data: &[u8]) -> Result<Vec<MkvSubtitl
 
 /// List all recognized text subtitle tracks from a Matroska file on disk.
 pub fn list_mkv_subtitle_tracks(path: &Path) -> Result<Vec<MkvSubtitleTrack>> {
-    let data = fs::read(path)?;
-    list_mkv_subtitle_tracks_from_bytes(&data)
+    let mut file = fs::File::open(path)?;
+    scan_track_headers(&mut file)
+}
+
+/// Skip cluster and attachment payloads, even for multi-gigabyte containers. The
+/// maximum EBML identifier plus its length field fit in twelve bytes.
+fn scan_track_headers(file: &mut (impl Read + std::io::Seek)) -> Result<Vec<MkvSubtitleTrack>> {
+    use std::io::SeekFrom;
+    let mut end = file.seek(SeekFrom::End(0))?;
+    let mut pos = 0u64;
+    let mut ebml = false;
+    let mut segment = false;
+    while pos < end {
+        file.seek(SeekFrom::Start(pos))?;
+        let mut bytes = [0; 12];
+        let len = (end - pos).min(12) as usize;
+        file.read_exact(&mut bytes[..len])?;
+        let mut offset = 0;
+        let id = read_element_id(&bytes[..len], &mut offset)?;
+        let size = read_vint_size(&bytes[..len], &mut offset)?;
+        let start = pos + offset as u64;
+        let next = start.checked_add(size.unwrap_or(end - start)).filter(|&v| v <= end)
+            .ok_or_else(|| Error::Matroska("Truncated EBML element".into()))?;
+        match id {
+            ID_EBML if !segment => ebml = true,
+            ID_SEGMENT if ebml && !segment => {
+                segment = true;
+                end = next;
+                pos = start;
+                continue;
+            }
+            ID_TRACKS if segment => {
+                if next - start > MAX_TOTAL_SUBTITLE_BYTES as u64 {
+                    return Err(Error::Matroska("Oversized Tracks element".into()));
+                }
+                file.seek(SeekFrom::Start(start))?;
+                let mut data = vec![0; (next - start) as usize];
+                file.read_exact(&mut data)?;
+                return Ok(parse_tracks(&data, 0, data.len())?.into_iter()
+                    .filter(|t| t.track_type == TRACK_TYPE_SUBTITLE && is_supported_subtitle_codec(&t.info.codec_id))
+                    .map(|t| t.info).collect());
+            }
+            _ => {}
+        }
+        pos = next;
+    }
+    if segment { Ok(Vec::new()) } else { Err(Error::Matroska("Missing EBML or Segment header".into())) }
 }
 
 /// Extract subtitles from an in-memory Matroska byte slice into an [`AssFile`].

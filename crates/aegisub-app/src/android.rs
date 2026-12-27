@@ -16,6 +16,9 @@ use crate::{MkvTrackPickerState, MobileTab};
 
 #[path = "android_audio.rs"]
 mod audio;
+#[cfg(feature = "android-smoke")]
+#[path = "android_smoke.rs"]
+pub(crate) mod smoke;
 #[path = "android_video.rs"]
 mod video;
 

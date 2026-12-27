@@ -925,7 +925,7 @@ impl AegisubAppState {
                 self.ctx.video.tick()
             };
             if advanced.is_some() {
-                self.ctx.sync_audio_keyframes_and_video_pos();
+                self.ctx.sync_video_position();
             }
         }
 
@@ -1142,6 +1142,8 @@ impl eframe::App for AegisubApp {
             }
         }
         // 1. Drain embedded Control Bridge requests marshaled onto the UI main thread
+        #[cfg(all(feature = "android-smoke", target_os = "android"))]
+        crate::android::smoke::update(&mut self.state);
         self.state.drain_bridge_requests();
 
         // 2. Drain unified non-blocking Tokio async worker results (AI, Updates, Collab)

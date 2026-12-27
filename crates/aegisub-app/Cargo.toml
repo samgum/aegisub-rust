@@ -19,6 +19,7 @@ required-features = ["desktop"]
 [features]
 default = ["desktop"]
 desktop = ["dep:rfd"]
+android-smoke = ["android"]
 android = ["dep:winit", "eframe/android-game-activity"]
 
 [dependencies]

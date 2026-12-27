@@ -37,7 +37,7 @@ use egui::{Color32, RichText, ScrollArea, Ui};
 
 use crate::async_jobs::{spawn_update_check, AsyncJobResult};
 use crate::ui::{
-    ass_color_to_egui, native_open_file, native_pick_folder, native_save_file,
+    native_open_file, native_pick_folder, native_save_file,
 };
 
 /// State for ALL standard Aegisub dialogs.
@@ -163,6 +163,7 @@ pub struct StandardDialogsState {
     pub style_editor_orig_name: String,
     pub style_editor_draft: AssStyle,
     pub style_editor_preview_text: String,
+    style_preview: Option<StylePreview>,
 
     pub style_manager_open: bool,
     pub style_storage: AssStyleStorage,
@@ -334,7 +335,8 @@ impl Default for StandardDialogsState {
             style_editor_open: false,
             style_editor_orig_name: "Default".to_string(),
             style_editor_draft: AssStyle::default(),
-            style_editor_preview_text: "Aegisub Style Preview 字幕预览 123".to_string(),
+            style_editor_preview_text: "Aegisub 字幕预览 あいう 123".to_string(),
+            style_preview: None,
 
             style_manager_open: false,
             style_storage: storage,
@@ -448,6 +450,7 @@ impl StandardDialogsState {
             });
         self.style_editor_orig_name = found.name.clone();
         self.style_editor_draft = found;
+        self.style_preview = None;
         self.style_editor_open = true;
     }
 
@@ -2252,6 +2255,62 @@ fn show_spellchecker_dialog(
     st.spellchecker_open = open;
 }
 
+struct StylePreview {
+    draft: AssStyle,
+    text: String,
+    size: (u32, u32),
+    pixels_per_point: f32,
+    commit_id: i32,
+    texture: egui::TextureHandle,
+}
+
+fn show_style_preview(
+    ui: &mut Ui,
+    ctx: &AppContext,
+    draft: &AssStyle,
+    text: &str,
+    cache: &mut Option<StylePreview>,
+) {
+    let width = ui.available_width().clamp(120.0, 1200.0);
+    let (rect, _) = ui.allocate_exact_size(egui::vec2(width, 80.0), egui::Sense::hover());
+    if !ui.is_rect_visible(rect) {
+        return;
+    }
+    let painter = ui.painter_at(rect);
+    painter.rect_filled(rect, 4.0, Color32::from_rgb(34, 41, 54));
+    let ppp = ui.ctx().pixels_per_point();
+    let size = ((rect.width() * ppp).round() as u32, (rect.height() * ppp).round() as u32);
+    let commit_id = ctx.subs.commit_id();
+    let fresh = cache.as_ref().is_some_and(|preview| {
+        preview.draft == *draft && preview.text == text && preview.size == size
+            && preview.pixels_per_point == ppp && preview.commit_id == commit_id
+    });
+    if !fresh {
+        let Some(rgba) = ctx.subs_provider.render_style_preview(draft, text, size, ppp) else {
+            return;
+        };
+        let image = egui::ColorImage::from_rgba_premultiplied([size.0 as usize, size.1 as usize], &rgba);
+        let texture = if let Some(mut old) = cache.take() {
+            old.texture.set(image, egui::TextureOptions::LINEAR);
+            old.texture
+        } else {
+            ui.ctx().load_texture("ass-style-preview", image, egui::TextureOptions::LINEAR)
+        };
+        *cache = Some(StylePreview {
+            draft: draft.clone(),
+            text: text.to_owned(),
+            size,
+            pixels_per_point: ppp,
+            commit_id,
+            texture,
+        });
+    }
+    if let Some(preview) = cache {
+        let uv = egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0));
+        painter.image(preview.texture.id(), rect, uv, Color32::WHITE);
+    }
+}
+
 fn show_style_editor_dialog(
     egui_ctx: &egui::Context,
     ctx: &mut AppContext,
@@ -2348,29 +2407,7 @@ fn show_style_editor_dialog(
                 ui.separator();
                 ui.label(tr("Live Preview:"));
                 ui.text_edit_singleline(&mut st.style_editor_preview_text);
-                let (rect, _) = ui.allocate_exact_size(egui::vec2(480.0, 52.0), egui::Sense::hover());
-                let p = ui.painter_at(rect);
-                p.rect_filled(rect, 4.0, Color32::from_rgb(30, 34, 42));
-                if s.borderstyle == 3 {
-                    p.rect_filled(rect.shrink(6.0), 2.0, ass_color_to_egui(s.shadow));
-                }
-                let p_font = egui::FontId::proportional((s.fontsize as f32 * 0.55).clamp(12.0, 34.0));
-                if s.shadow_w > 0.0 {
-                    p.text(
-                        rect.center() + egui::vec2(s.shadow_w as f32, s.shadow_w as f32),
-                        egui::Align2::CENTER_CENTER,
-                        &st.style_editor_preview_text,
-                        p_font.clone(),
-                        ass_color_to_egui(s.shadow),
-                    );
-                }
-                p.text(
-                    rect.center(),
-                    egui::Align2::CENTER_CENTER,
-                    &st.style_editor_preview_text,
-                    p_font,
-                    ass_color_to_egui(s.primary),
-                );
+                show_style_preview(ui, ctx, s, &st.style_editor_preview_text, &mut st.style_preview);
             });
 
             ui.separator();

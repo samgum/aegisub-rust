@@ -1217,6 +1217,33 @@ pub fn parse_ffprobe_json(
     })
 }
 
+#[cfg(not(target_os = "android"))]
+struct DecodePipe {
+    child: std::process::Child,
+    next: i32,
+}
+
+#[cfg(not(target_os = "android"))]
+impl Drop for DecodePipe {
+    fn drop(&mut self) {
+        // Paused streams normally block on a full stdout pipe. Do not wait for EOF.
+        let _ = self.child.kill();
+        let _ = self.child.wait();
+    }
+}
+
+#[cfg(not(target_os = "android"))]
+fn decoder_command(binary: &str) -> std::process::Command {
+    #[allow(unused_mut)]
+    let mut cmd = std::process::Command::new(binary);
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        cmd.creation_flags(0x08000000); // CREATE_NO_WINDOW
+    }
+    cmd
+}
+
 /// Subprocess-based FFmpeg/FFprobe video provider for desktop platforms (Windows, macOS, Linux).
 ///
 /// Decodes any codec supported by FFmpeg (HEVC 10-bit, AV1, H.264, VP9, ProRes, MKV, MP4)
@@ -1226,6 +1253,7 @@ pub fn parse_ffprobe_json(
 pub struct FfmpegVideoProvider {
     path: std::path::PathBuf,
     ffmpeg_bin: String,
+    decoder: Mutex<Option<DecodePipe>>,
     probe: FfmpegProbeInfo,
     keyframes: Vec<i32>,
     tonemapper: Option<HdrTonemap>,
@@ -1249,7 +1277,6 @@ impl FfmpegVideoProvider {
         preferred_video_track: Option<usize>,
         scan_keyframes: bool,
     ) -> Result<Self> {
-        use std::process::Command;
 
         let path_buf = path.as_ref().to_path_buf();
         if !path_buf.exists() {
@@ -1259,7 +1286,7 @@ impl FfmpegVideoProvider {
             )));
         }
 
-        let probe_output = Command::new(ffprobe_bin)
+        let probe_output = decoder_command(ffprobe_bin)
             .args([
                 "-v",
                 "error",
@@ -1324,6 +1351,7 @@ impl FfmpegVideoProvider {
         Ok(Self {
             path: path_buf,
             ffmpeg_bin: ffmpeg_bin.to_string(),
+            decoder: Mutex::new(None),
             probe,
             keyframes,
             tonemapper,
@@ -1337,9 +1365,8 @@ impl FfmpegVideoProvider {
         path: &Path,
         video_stream_index: usize,
     ) -> Result<Vec<i32>> {
-        use std::process::Command;
 
-        let out = Command::new(ffprobe_bin)
+        let out = decoder_command(ffprobe_bin)
             .args([
                 "-v",
                 "error",
@@ -1365,6 +1392,48 @@ impl FfmpegVideoProvider {
         Ok(keyframes)
     }
 
+    fn start_decoder(&self, start: i32, format: &str) -> Result<DecodePipe> {
+        use std::process::Stdio;
+        // Avoid rounding fractional frame timestamps up to the next frame.
+        let seconds = (f64::from(start) / self.probe.fps.fps() - 0.000_001).max(0.0);
+        let mut cmd = decoder_command(&self.ffmpeg_bin);
+        cmd.args(["-nostdin", "-v", "error", "-ss", &format!("{seconds:.9}"), "-i"])
+            .arg(&self.path)
+            .args(["-map", &format!("0:{}", self.probe.video_stream_index), "-an", "-sn", "-dn", "-vsync", "0"]);
+        if self.probe.preview_width != self.probe.width || self.probe.preview_height != self.probe.height {
+            cmd.args(["-vf", &format!("scale={}:{}:flags=bilinear", self.width(), self.height())]);
+        }
+        let child = cmd.args(["-pix_fmt", format, "-f", "rawvideo", "pipe:1"])
+            .stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::null())
+            .spawn().map_err(|e| VideoError::DecodeError(format!("Cannot start FFmpeg: {e}")))?;
+        Ok(DecodePipe { child, next: start })
+    }
+
+    fn read_pixels(&self, target: i32, format: &str, bytes_per_pixel: usize) -> Result<Vec<u8>> {
+        let bytes = (self.width() as usize).checked_mul(self.height() as usize)
+            .and_then(|n| n.checked_mul(bytes_per_pixel)).filter(|&n| n <= MAX_FRAME_BYTES)
+            .ok_or_else(|| VideoError::DecodeError("Frame exceeds decoder buffer limit".into()))?;
+        let mut decoder = self.decoder.lock();
+        // Preserve codec state across normal playback, frame stepping and small forward skips.
+        // The OS pipe supplies bounded backpressure during pause. Large seeks restart at target.
+        if !decoder.as_ref().is_some_and(|p| (0..=8).contains(&(target - p.next))) {
+            *decoder = None;
+            *decoder = Some(self.start_decoder(target, format)?);
+        }
+        let pipe = decoder.as_mut().expect("decoder installed");
+        let mut data = vec![0; bytes];
+        while pipe.next <= target {
+            let stdout = pipe.child.stdout.as_mut().expect("piped stdout");
+            if let Err(e) = stdout.read_exact(&mut data) {
+                let frame = pipe.next;
+                *decoder = None;
+                return Err(VideoError::DecodeError(format!("FFmpeg {format} frame {frame}: {e}")));
+            }
+            pipe.next += 1;
+        }
+        Ok(data)
+    }
+
     /// Returns the embedded subtitle tracks discovered in the container.
     pub fn embedded_subtitle_tracks(&self) -> &[EmbeddedSubtitleTrack] {
         &self.probe.subtitle_tracks
@@ -1379,109 +1448,26 @@ impl FfmpegVideoProvider {
 #[cfg(not(target_os = "android"))]
 impl VideoProvider for FfmpegVideoProvider {
     fn get_frame(&self, n: i32) -> Result<VideoFrame> {
-        use aegisub_core::TimeMode;
-        use std::process::Command;
-
-        let clamped = n.clamp(0, self.probe.frame_count - 1);
-        let time_ms = self.probe.fps.time_at_frame(clamped, TimeMode::Exact).max(0);
-        let seek_sec = format!("{:.6}", time_ms as f64 / 1000.0);
-
-        let out_w = self.probe.preview_width;
-        let out_h = self.probe.preview_height;
-        let needs_scale = out_w != self.probe.width || out_h != self.probe.height;
-
-        let mut cmd = Command::new(&self.ffmpeg_bin);
-        cmd.args(["-v", "error", "-ss", &seek_sec, "-i"])
-            .arg(&self.path)
-            .args([
-                "-map",
-                &format!("0:{}", self.probe.video_stream_index),
-                "-frames:v",
-                "1",
-                "-an",
-                "-sn",
-                "-dn",
-            ]);
-
-        if let Some(ref tonemapper) = self.tonemapper {
-            if needs_scale {
-                cmd.args(["-vf", &format!("scale={out_w}:{out_h}:flags=bilinear")]);
-            }
+        let n = n.clamp(0, self.probe.frame_count - 1);
+        let (width, height) = (self.width(), self.height());
+        if let Some(tonemapper) = &self.tonemapper {
             if self.probe.use_yuv_decode_path {
-                cmd.args(["-pix_fmt", "yuv444p16le", "-f", "rawvideo", "pipe:1"]);
-                let output = cmd.output().map_err(|e| {
-                    VideoError::DecodeError(format!("Failed to invoke ffmpeg: {e}"))
-                })?;
-                if !output.status.success() {
-                    let stderr = String::from_utf8_lossy(&output.stderr);
-                    return Err(VideoError::DecodeError(format!(
-                        "ffmpeg HDR YUV decode failed for frame {clamped}: {}",
-                        stderr.trim()
-                    )));
-                }
-                return tonemapper.tone_map_yuv444p16_contiguous(&output.stdout, out_w, out_h);
-            } else {
-                cmd.args(["-pix_fmt", "rgb48le", "-f", "rawvideo", "pipe:1"]);
-                let output = cmd.output().map_err(|e| {
-                    VideoError::DecodeError(format!("Failed to invoke ffmpeg: {e}"))
-                })?;
-                if !output.status.success() {
-                    let stderr = String::from_utf8_lossy(&output.stderr);
-                    return Err(VideoError::DecodeError(format!(
-                        "ffmpeg HDR RGB48 decode failed for frame {clamped}: {}",
-                        stderr.trim()
-                    )));
-                }
-                let expected = (out_w as usize) * (out_h as usize) * 6;
-                if output.stdout.len() < expected {
-                    return Err(VideoError::DecodeError(format!(
-                        "Truncated RGB48 frame: expected {expected} bytes, got {}",
-                        output.stdout.len()
-                    )));
-                }
-                let mut frame = VideoFrame::new(out_w, out_h);
-                tonemapper.tone_map_rgb48_to_bgra8(
-                    &output.stdout,
-                    0,
-                    (out_w as usize * 6) as isize,
-                    &mut frame.data,
-                    frame.pitch,
-                    out_w as usize,
-                    out_h as usize,
-                );
-                return Ok(frame);
+                let data = self.read_pixels(n, "yuv444p16le", 6)?;
+                return tonemapper.tone_map_yuv444p16_contiguous(&data, width, height);
             }
+            let data = self.read_pixels(n, "rgb48le", 6)?;
+            let mut frame = VideoFrame::new(width, height);
+            tonemapper.tone_map_rgb48_to_bgra8(
+                &data, 0, (width as usize * 6) as isize, &mut frame.data,
+                frame.pitch, width as usize, height as usize,
+            );
+            return Ok(frame);
         }
 
-        if needs_scale {
-            cmd.args(["-vf", &format!("scale={out_w}:{out_h}:flags=bicubic")]);
-        }
-        cmd.args(["-pix_fmt", "bgra", "-f", "rawvideo", "pipe:1"]);
-        let output = cmd
-            .output()
-            .map_err(|e| VideoError::DecodeError(format!("Failed to invoke ffmpeg: {e}")))?;
-        if !output.status.success() {
-            let stderr = String::from_utf8_lossy(&output.stderr);
-            return Err(VideoError::DecodeError(format!(
-                "ffmpeg SDR decode failed for frame {clamped}: {}",
-                stderr.trim()
-            )));
-        }
-
-        let expected = (out_w as usize) * (out_h as usize) * 4;
-        if output.stdout.len() < expected {
-            return Err(VideoError::DecodeError(format!(
-                "Truncated BGRA frame: expected {expected} bytes, got {}",
-                output.stdout.len()
-            )));
-        }
-        let mut data = output.stdout;
-        data.truncate(expected);
         Ok(VideoFrame {
-            data,
-            width: out_w,
-            height: out_h,
-            pitch: out_w as usize * 4,
+            data: self.read_pixels(n, "bgra", 4)?,
+            width, height,
+            pitch: width as usize * 4,
             flipped: false,
         })
     }
@@ -1506,7 +1492,7 @@ impl VideoProvider for FfmpegVideoProvider {
     }
 
     fn width(&self) -> u32 {
-        if self.probe.rotation == 90 || self.probe.rotation == 270 {
+        if self.probe.rotation.rem_euclid(180) == 90 {
             self.probe.preview_height
         } else {
             self.probe.preview_width
@@ -1514,7 +1500,7 @@ impl VideoProvider for FfmpegVideoProvider {
     }
 
     fn height(&self) -> u32 {
-        if self.probe.rotation == 90 || self.probe.rotation == 270 {
+        if self.probe.rotation.rem_euclid(180) == 90 {
             self.probe.preview_width
         } else {
             self.probe.preview_height
@@ -1522,7 +1508,7 @@ impl VideoProvider for FfmpegVideoProvider {
     }
 
     fn dar(&self) -> f64 {
-        if self.probe.rotation == 90 || self.probe.rotation == 270 {
+        if self.probe.rotation.rem_euclid(180) == 90 {
             if self.probe.dar > 0.0 {
                 1.0 / self.probe.dar
             } else {
@@ -1887,5 +1873,49 @@ impl VideoProvider for VideoProviderCache {
 
     fn color_space_info(&self) -> ColorSpaceInfo {
         self.master.color_space_info()
+    }
+}
+
+#[cfg(all(test, target_os = "linux"))]
+mod ffmpeg_playback {
+    use super::*;
+    use std::time::Instant;
+
+    #[test]
+    fn continuous_decoder_matches_reference_across_steps_skips_and_backward_seek() {
+        if std::env::var_os("GITHUB_ACTIONS").is_none()
+            && decoder_command("ffmpeg").arg("-version").output().is_err() {
+            eprintln!("No local FFmpeg, exercised on the Linux CI runner");
+            return;
+        }
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("字幕 playback.mp4");
+        let make = decoder_command("ffmpeg").args(["-v","error","-f","lavfi","-i",
+            "testsrc2=size=320x180:rate=24000/1001","-frames:v","48","-c:v","libx264","-g","24"])
+            .arg(&path).status().unwrap();
+        assert!(make.success());
+        let reference = decoder_command("ffmpeg").args(["-v","error","-i"]).arg(&path)
+            .args(["-pix_fmt","bgra","-f","rawvideo","pipe:1"]).output().unwrap();
+        assert!(reference.status.success());
+        let p = Arc::new(FfmpegVideoProvider::open(&path, HeaderColorspace::None).unwrap());
+        let cached = VideoProviderCache::new(p.clone(), 4);
+        let check = |n: i32| {
+            let frame = cached.get_frame(n).unwrap();
+            let bytes = 320*180*4;
+            let start = n as usize * bytes;
+            assert!(frame.data == reference.stdout[start..start+bytes], "wrong pixels at frame {n}");
+            p.decoder.lock().as_ref().unwrap().child.id()
+        };
+        let pid = check(0);
+        let start = Instant::now();
+        for n in 1..=25 { assert_eq!(check(n),pid); }
+        let elapsed = start.elapsed();
+        assert_eq!(check(27),pid);
+        assert_eq!(check(24),pid); // LRU hit
+        assert_eq!(check(28),pid);
+        let after_seek = check(4); // no longer cached
+        assert_eq!(check(5),after_seek);
+        check(47);
+        println!("FFmpeg 320x180, 25 frames in {elapsed:?}, one decoder, pixel matches through frame 47");
     }
 }

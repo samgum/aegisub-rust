@@ -138,16 +138,17 @@ jobs:
             ndk="$ANDROID_HOME/ndk/27.2.12479018"
           fi
           echo "ANDROID_NDK_HOME=$ndk" >> "$GITHUB_ENV"
+          echo "ANDROID_NDK_ROOT=$ndk" >> "$GITHUB_ENV"
       - name: Check portable crates on Android
         run: |
-          cargo ndk -t arm64-v8a -p 24 check --workspace --exclude aegisub-cli --exclude aegisub-app
+          cargo ndk -t arm64-v8a --platform 24 check --workspace --exclude aegisub-cli --exclude aegisub-app
       - name: Build Android native libraries
         run: |
           targets=(-t arm64-v8a)
           if [[ "$MULTI_ABI" == true ]]; then
             targets+=(-t armeabi-v7a -t x86_64)
           fi
-          cargo ndk "${targets[@]}" -p 24 -o android/app/src/main/jniLibs build \
+          cargo ndk "${targets[@]}" --platform 24 -o android/app/src/main/jniLibs build \
             --release -p aegisub-app --lib --no-default-features --features android
       - name: Assemble, sign and verify APK
         env:

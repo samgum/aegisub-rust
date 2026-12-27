@@ -299,7 +299,7 @@ pub fn register(reg: &mut CommandRegistry) {
         None,
         |ctx| {
             ctx.video.next_frame();
-            ctx.sync_audio_keyframes_and_video_pos();
+            ctx.sync_video_position();
             Ok(())
         },
     );
@@ -323,13 +323,13 @@ pub fn register(reg: &mut CommandRegistry) {
             let start_f = ctx.video.frame_at_time(active.start.ms(), TimeMode::Start);
             if start_f > cur_frame {
                 ctx.video.jump_to_frame(start_f);
-                ctx.sync_audio_keyframes_and_video_pos();
+                ctx.sync_video_position();
                 return Ok(());
             }
             let end_f = ctx.video.frame_at_time(active.end.ms(), TimeMode::End);
             if end_f > cur_frame {
                 ctx.video.jump_to_frame(end_f);
-                ctx.sync_audio_keyframes_and_video_pos();
+                ctx.sync_video_position();
                 return Ok(());
             }
 
@@ -341,7 +341,7 @@ pub fn register(reg: &mut CommandRegistry) {
                     ctx.video.jump_to_time(new_line.start.ms(), TimeMode::Start);
                     ctx.refresh_original_text();
                     ctx.sync_audio_timing_from_selection();
-                    ctx.sync_audio_keyframes_and_video_pos();
+                    ctx.sync_video_position();
                 }
             }
             Ok(())
@@ -361,7 +361,7 @@ pub fn register(reg: &mut CommandRegistry) {
         None,
         |ctx| {
             ctx.video.next_keyframe();
-            ctx.sync_audio_keyframes_and_video_pos();
+            ctx.sync_video_position();
             Ok(())
         },
     );
@@ -385,7 +385,7 @@ pub fn register(reg: &mut CommandRegistry) {
                 .max(1) as i32;
             ctx.video.set_large_jump_frames(step);
             ctx.video.jump_large(true);
-            ctx.sync_audio_keyframes_and_video_pos();
+            ctx.sync_video_position();
             Ok(())
         },
     );
@@ -403,7 +403,7 @@ pub fn register(reg: &mut CommandRegistry) {
         None,
         |ctx| {
             ctx.video.prev_frame();
-            ctx.sync_audio_keyframes_and_video_pos();
+            ctx.sync_video_position();
             Ok(())
         },
     );
@@ -427,13 +427,13 @@ pub fn register(reg: &mut CommandRegistry) {
             let end_f = ctx.video.frame_at_time(active.end.ms(), TimeMode::End);
             if end_f < cur_frame {
                 ctx.video.jump_to_frame(end_f);
-                ctx.sync_audio_keyframes_and_video_pos();
+                ctx.sync_video_position();
                 return Ok(());
             }
             let start_f = ctx.video.frame_at_time(active.start.ms(), TimeMode::Start);
             if start_f < cur_frame {
                 ctx.video.jump_to_frame(start_f);
-                ctx.sync_audio_keyframes_and_video_pos();
+                ctx.sync_video_position();
                 return Ok(());
             }
 
@@ -445,7 +445,7 @@ pub fn register(reg: &mut CommandRegistry) {
                     ctx.video.jump_to_time(new_line.end.ms(), TimeMode::End);
                     ctx.refresh_original_text();
                     ctx.sync_audio_timing_from_selection();
-                    ctx.sync_audio_keyframes_and_video_pos();
+                    ctx.sync_video_position();
                 }
             }
             Ok(())
@@ -465,7 +465,7 @@ pub fn register(reg: &mut CommandRegistry) {
         None,
         |ctx| {
             ctx.video.prev_keyframe();
-            ctx.sync_audio_keyframes_and_video_pos();
+            ctx.sync_video_position();
             Ok(())
         },
     );
@@ -489,7 +489,7 @@ pub fn register(reg: &mut CommandRegistry) {
                 .max(1) as i32;
             ctx.video.set_large_jump_frames(step);
             ctx.video.jump_large(false);
-            ctx.sync_audio_keyframes_and_video_pos();
+            ctx.sync_video_position();
             Ok(())
         },
     );
@@ -587,7 +587,7 @@ pub fn register(reg: &mut CommandRegistry) {
             if let Some(active) = ctx.active_line() {
                 let end_ms = active.end.ms();
                 ctx.video.jump_to_time(end_ms, TimeMode::End);
-                ctx.sync_audio_keyframes_and_video_pos();
+                ctx.sync_video_position();
             }
             Ok(())
         },
@@ -608,7 +608,7 @@ pub fn register(reg: &mut CommandRegistry) {
             if let Some(active) = ctx.active_line() {
                 let start_ms = active.start.ms();
                 ctx.video.jump_to_time(start_ms, TimeMode::Start);
-                ctx.sync_audio_keyframes_and_video_pos();
+                ctx.sync_video_position();
             }
             Ok(())
         },

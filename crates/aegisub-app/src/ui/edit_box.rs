@@ -584,6 +584,9 @@ pub fn show_edit_box(
         .layouter(&mut layouter)
         .show(ui);
 
+    #[cfg(all(feature = "android-smoke", target_os = "android"))]
+    crate::android::smoke::editor(&output.response);
+
     if output.response.changed() {
         text_changed = true;
     }

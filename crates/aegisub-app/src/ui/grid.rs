@@ -656,7 +656,7 @@ pub fn show_subtitle_grid(
             if let Some(line) = ctx.active_line() {
                 let start_ms = line.start.ms();
                 ctx.video.jump_to_time(start_ms, TimeMode::Start);
-                ctx.sync_audio_keyframes_and_video_pos();
+                ctx.sync_video_position();
             }
         }
     }
