@@ -82,30 +82,41 @@ def wait(marker, timeout=60, retry_tap=None):
 def choose(name):
     """Use real DocumentsUI controls, including its Downloads drawer."""
     time.sleep(1.5)
-    opened_drawer = False
+    stable_downloads = None
     for _ in range(18):
         root = visible_controls()
         if launcher_blocked(root):
             continue
         matches = {}
+        texts = {node.get('text') for node in root.iter('node')}
+        drawer_open = 'Downloads' in texts and ('Recent' in texts or 'Images' in texts) and 'Audio' in texts
         for node in root.iter('node'):
             label = node.get('text') or node.get('content-desc') or ''
-            if name in label or name.split('.')[0] == label:
-                matches['file'] = node
-            if label == 'Downloads' and 'title' in node.get('resource-id', ''):
-                matches['Downloads'] = node
-            if label in ('Show roots', 'Open navigation drawer', 'Show navigation drawer'):
-                matches['drawer'] = node
-        for action in ['file', 'Downloads', 'drawer']:
-            if action not in matches or (action == 'drawer' and opened_drawer):
+            if not node.get('package', '').endswith('.documentsui'):
                 continue
+            if not drawer_open and node.get('text') == name and node.get('enabled') == 'true':
+                matches['file'] = node
+            if drawer_open and node.get('text') == 'Downloads':
+                matches['Downloads'] = node
+            if not drawer_open and label in ('Show roots', 'Open navigation drawer', 'Show navigation drawer'):
+                matches['drawer'] = node
+        if 'Downloads' in matches and matches['Downloads'].get('bounds') != stable_downloads:
+            # Providers may insert extra roots after the first layout, moving
+            # Downloads away from an old coordinate just before the tap.
+            stable_downloads = matches['Downloads'].get('bounds')
+            time.sleep(0.6)
+            continue
+        for action in ['file', 'Downloads', 'drawer']:
+            if action not in matches:
+                continue
+            print('DocumentsUI:', action, matches[action].get('text'), flush=True)
             tap_control(matches[action])
             if action == 'file':
                 return
-            if action == 'drawer':
-                opened_drawer = True
+            stable_downloads = None
             break
-        time.sleep(0.8)
+        time.sleep(1.2)
+    ET.ElementTree(root).write(OUT / 'picker.xml', encoding='utf-8')
     raise RuntimeError('Document picker did not expose ' + name)
 
 

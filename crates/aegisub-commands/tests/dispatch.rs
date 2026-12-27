@@ -23,6 +23,34 @@ fn prepare(ctx: &mut AppContext, name: &str, dir: &Path) {
     ctx.video.set_keyframes(vec![0, 25, 50, 75]);
     ctx.load_audio("dummy-audio:noise?").unwrap();
     ctx.sync_audio_timing_from_selection();
+    match name {
+        "app/display/full" => ctx.display_mode = aegisub_commands::DisplayMode::SubsOnly,
+        "keyframe/close" | "keyframe/save" => ctx.load_keyframes(&dir.join("keys.txt")).unwrap(),
+        "timecode/close" => ctx.load_timecodes(&dir.join("times.txt")).unwrap(),
+        "video/stop" => ctx.video.play(),
+        "video/reset_pan" => ctx.video.set_pan_offset(12.0, 15.0),
+        "video/zoom/100" => ctx.video.set_zoom(0.5),
+        "video/aspect/default" => ctx
+            .video
+            .set_aspect_ratio_type(aegisub_video::AspectRatioType::Wide),
+        "video/tool/cross" => ctx
+            .visual_tool
+            .set_tool(aegisub_video::VisualToolKind::Drag),
+        "audio/scroll/left" => ctx.audio_scroll_offset_px = 500,
+        "audio/stop" => ctx.audio.play_to_end(100),
+        "audio/view/spectrum" => ctx.audio_spectrum_mode = false,
+        "audio/commit/stay" => ctx.audio_dialogue_timing.add_lead_in(),
+        "grid/tags/simplify" => ctx.tag_hide_mode = aegisub_commands::TagHideMode::Show,
+        "grid/move/up" => ctx
+            .selection
+            .set_selection([1].into_iter().collect(), Some(1)),
+        "collab/unlock_selected" => ctx.collab_locked_lines.extend([0, 1]),
+        "edit/line/split/by_karaoke" => {
+            ctx.subs.file_mut().events[1].text = r"{\k25}一{\k30}二".into()
+        }
+        "time/snap/scene" => ctx.keyframes = vec![0, 25, 50, 75],
+        _ => {}
+    }
     if name == "edit/redo" {
         ctx.subs.undo();
     }
@@ -79,6 +107,7 @@ fn state(ctx: &AppContext) -> String {
             ),
             (
                 ctx.video.frame_n(),
+                ctx.video.pan_offset(),
                 ctx.video.is_loaded(),
                 ctx.video.is_playing(),
                 ctx.video.zoom(),
@@ -91,6 +120,9 @@ fn state(ctx: &AppContext) -> String {
             ),
             (
                 ctx.audio.is_playing(),
+                ctx.active_audio_primary_range().begin(),
+                ctx.active_audio_primary_range().end(),
+                ctx.audio_spectrum_mode,
                 ctx.audio_path.as_deref(),
                 ctx.audio.playback_speed(),
                 ctx.audio_scroll_offset_px,

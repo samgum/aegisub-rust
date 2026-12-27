@@ -2,12 +2,19 @@ name: Android emulator acceptance
 
 on:
   workflow_dispatch:
+    inputs:
+      reuse_run:
+        description: Optional main-branch Android acceptance run ID for script-only retries of its exact APK
+        type: string
+        default: ''
 
 permissions:
   contents: read
+  actions: read
 
 jobs:
   build:
+    if: inputs.reuse_run == ''
     name: Build isolated x86_64 acceptance APK
     runs-on: ubuntu-latest
     timeout-minutes: 45
@@ -50,15 +57,38 @@ jobs:
 
   emulator:
     needs: build
+    if: "!cancelled() && (needs.build.result == 'success' || inputs.reuse_run != '')"
     name: Android API 35 x86_64 — SAF, IME, audio and video
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
+      - name: Identify the exact instrumented APK under test
+        id: source
+        env:
+          REUSE: ${{ inputs.reuse_run }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          run_id="$GITHUB_RUN_ID"
+          sha="$GITHUB_SHA"
+          if [[ -n "$REUSE" ]]; then
+            [[ "$REUSE" =~ ^[0-9]+$ ]]
+            run_id="$REUSE"
+            sha=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run_id" |
+              jq -er --arg repo "$GITHUB_REPOSITORY" '
+                select(.path==".github/workflows/android-smoke.yml" and
+                       .head_repository.full_name==$repo and .head_branch=="main" and
+                       .event=="workflow_dispatch") | .head_sha')
+            [[ "$sha" =~ ^[0-9a-f]{40}$ ]]
+          fi
+          echo "key=android-smoke-apk-$run_id-$sha" >> "$GITHUB_OUTPUT"
+          mkdir -p android-smoke-output
+          echo "APK $sha (run $run_id) / test driver $GITHUB_SHA" |
+            tee android-smoke-output/apk-source.txt >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/cache/restore@v4
         with:
           path: dist/*-android-x86_64.apk
-          key: android-smoke-apk-${{ github.run_id }}-${{ github.sha }}
+          key: ${{ steps.source.outputs.key }}
           fail-on-cache-miss: true
       - name: Prepare AOSP emulator
         run: |
