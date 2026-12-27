@@ -847,7 +847,7 @@ PFX U 0 un .
         subs.file_mut().events[0].start = Time::new(1000);
         subs.file_mut().events[0].end = Time::new(3000);
         subs.file_mut().events[0].text = "Initial line".to_string();
-        subs.commit("init", CommitType::DIAG_FULL, None);
+        subs.commit("init", aegisub_ass::CommitType::DIAG_FULL, None);
 
         // Attach a dummy video provider for /api/video/seek and /api/video/capture
         let dummy = DummyVideoProvider::from_uri("?dummy:25:100:64:48:20:40:60:").unwrap();
