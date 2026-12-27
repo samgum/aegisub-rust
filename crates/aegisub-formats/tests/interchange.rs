@@ -335,10 +335,14 @@ fn media_clock_applies_frame_rate_multiplier_subframes_and_tick_units() {
     let times = file
         .events
         .iter()
-        .map(|l| (l.start.ms(), l.end.ms()))
+        .map(|l| (l.start.raw_ms(), l.end.raw_ms()))
         .collect::<Vec<_>>();
     assert_eq!(times, [(1000, 3500), (4004, 5005), (6050, 6550)]);
     assert_eq!(file.events[0].text, r"{\kf50}甲");
+    let exported = TtmlSubtitleFormat
+        .write_string(&file, &Framerate::default())
+        .unwrap();
+    assert!(exported.contains(r#"begin="00:00:04.004" end="00:00:05.005""#));
     let fallback =
         r#"<tt frameRate="25" subFrameRate="4"><body><p begin="150t" dur="50t">字</p></body></tt>"#;
     TtmlSubtitleFormat
@@ -355,4 +359,58 @@ fn media_clock_applies_frame_rate_multiplier_subframes_and_tick_units() {
             &Framerate::default()
         )
         .is_err());
+}
+
+#[test]
+fn legacy_writers_refuse_to_corrupt_an_existing_file() {
+    let dir = tempfile::tempdir().unwrap();
+    let reg = FormatRegistry::new();
+    for ext in ["srt", "ass", "stl"] {
+        let path = dir.path().join(format!("原文.{ext}"));
+        fs::write(&path, "previous contents").unwrap();
+        let result = reg.get_writer(&path).unwrap().write_file(
+            &source(),
+            &path,
+            &Framerate::default(),
+            Some("windows-1252"),
+        );
+        assert!(result.is_err(), "{ext} must reject unrepresentable text");
+        assert_eq!(fs::read_to_string(path).unwrap(), "previous contents");
+    }
+}
+
+#[test]
+fn xml_writers_match_encoding_bom_and_declaration() {
+    let dir = tempfile::tempdir().unwrap();
+    let reg = FormatRegistry::new();
+    for ext in ["ttml", "dfxp", "ttxt"] {
+        for (enc, mark) in [("UTF-16LE", [0xff, 0xfe]), ("UTF-16BE", [0xfe, 0xff])] {
+            let path = dir.path().join(format!("字幕.{ext}"));
+            reg.get_writer(&path)
+                .unwrap()
+                .write_file(&source(), &path, &Framerate::default(), Some(enc))
+                .unwrap();
+            let bytes = fs::read(&path).unwrap();
+            assert!(bytes.starts_with(&mark));
+            assert_eq!(aegisub_formats::looks_like_ttml(&bytes), ext != "ttxt");
+            let xml = aegisub_formats::read_text_file(&path, None).unwrap();
+            assert!(xml.starts_with("<?xml version=\"1.0\" encoding=\"UTF-16\"?>"));
+            let mut file = AssFile::new();
+            reg.get_reader(&path, None)
+                .unwrap()
+                .read_file(&mut file, &path, &Framerate::default(), None)
+                .unwrap();
+            assert_eq!(file.events[0].text, "字幕 A");
+            #[cfg(target_os = "linux")]
+            assert!(std::process::Command::new("python3")
+                .args([
+                    "-c",
+                    "import xml.etree.ElementTree as et,sys; et.parse(sys.argv[1])"
+                ])
+                .arg(&path)
+                .status()
+                .unwrap()
+                .success());
+        }
+    }
 }

@@ -464,7 +464,7 @@ impl StandardDialogsState {
 
     pub fn open_autosave(&mut self, ctx: &AppContext) {
         self.autosave_files.clear();
-        let dir = ctx.paths.decode("?user/autosave");
+        let dir = crate::recovery::directory(ctx);
         if let Ok(entries) = std::fs::read_dir(&dir) {
             for ent in entries.flatten() {
                 let p = ent.path();
@@ -475,7 +475,7 @@ impl StandardDialogsState {
                     self.autosave_files.push(p);
                 }
             }
-            self.autosave_files.sort();
+            self.autosave_files.sort_by_cached_key(|p| std::fs::metadata(p).and_then(|m|m.modified()).ok());
             self.autosave_files.reverse();
         }
         self.autosave_open = true;
@@ -676,13 +676,14 @@ fn show_attachments_dialog(
             if let Some(idx) = remove_idx {
                 ctx.subs.file_mut().attachments.remove(idx);
                 ctx.subs.commit("delete attachment", CommitType::ATTACHMENT, None);
+                ctx.sync_subtitles_provider();
             }
             ui.separator();
             ui.horizontal(|ui| {
                 ui.text_edit_singleline(&mut st.attach_path_input);
                 if ui.button(tr("Browse...")).clicked() {
                     if let Some(p) =
-                        native_open_file("Attach Font / Graphic", "Fonts/Images", &["ttf", "otf", "ttc", "png", "jpg"])
+                        native_open_file("Attach Font / Graphic", "Fonts/Images", &["ttf", "otf", "ttc", "otc", "pfb", "png", "jpg"])
                     {
                         st.attach_path_input = p.to_string_lossy().into_owned();
                     }
@@ -696,6 +697,7 @@ fn show_attachments_dialog(
                             .unwrap_or("attachment.bin");
                         ctx.subs.file_mut().add_attachment_bytes(fname, &bytes);
                         ctx.subs.commit("attach file", CommitType::ATTACHMENT, None);
+                        ctx.sync_subtitles_provider();
                         ctx.set_status(format!("Attached {fname}"));
                     }
                 }
@@ -719,7 +721,7 @@ fn show_autosave_dialog(
         .default_size([480.0, 300.0])
         .show(egui_ctx, |ui| {
             if st.autosave_files.is_empty() {
-                ui.label(tr("No autosaved .ass files found in ?user/autosave."));
+                ui.label(tr("No autosaves yet."));
             } else {
                 ScrollArea::vertical().max_height(240.0).show(ui, |ui| {
                     for p in &st.autosave_files {

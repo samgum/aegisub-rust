@@ -285,7 +285,16 @@ pub fn show_audio_box(
             if x < rect.left() - 8.0 || x > rect.right() + 8.0 {
                 continue;
             }
-            let c = color_to_egui_opaque(m.color);
+            let key = match m.kind {
+                MarkerKind::LineStart => "Line boundary Start",
+                MarkerKind::LineEnd => "Line boundary End",
+                MarkerKind::Keyframe => "Keyframe",
+                MarkerKind::InactiveLine => "Line Boundary Inactive Line",
+                MarkerKind::Seconds => "Seconds Line",
+                MarkerKind::Syllable => "Syllable Boundaries",
+                MarkerKind::VideoPosition => "Current Frame Range",
+            };
+            let c = color_to_egui_opaque(ctx.options.get_color(&format!("Colour/Audio Display/{key}")).unwrap_or(m.color));
             match m.kind {
                 MarkerKind::Seconds => {
                     painter.line_segment(

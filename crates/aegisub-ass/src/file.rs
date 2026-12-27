@@ -403,7 +403,7 @@ impl AssFile {
         }
     }
 
-    /// Attach a file from disk to `[Fonts]` (for `.ttf`, `.ttc`, `.pfb`) or `[Graphics]`.
+    /// Attach a file from disk to `[Fonts]` (TrueType, OpenType, collections, Type 1) or `[Graphics]`.
     pub fn add_attachment(&mut self, path: &Path) -> Result<()> {
         let group = attachment_group_for_path(path);
         let att = AssAttachment::from_file(path, group)?;
@@ -637,7 +637,7 @@ fn attachment_group_for_path(path: &Path) -> AssEntryGroup {
         .map(|s| s.to_ascii_lowercase())
         .as_deref()
     {
-        Some("ttf" | "ttc" | "pfb") => AssEntryGroup::Font,
+        Some("ttf" | "ttc" | "otf" | "otc" | "pfb") => AssEntryGroup::Font,
         _ => AssEntryGroup::Graphic,
     }
 }
@@ -682,6 +682,32 @@ mod tests {
         assert_eq!(f.get_script_info("Title"), "Custom");
         f.set_script_info("title", "");
         assert_eq!(f.get_script_info("Title"), "");
+    }
+
+    #[test]
+    fn opentype_attachments_keep_font_group_and_filename_across_ass_roundtrip() {
+        let temp = tempfile::tempdir().unwrap();
+        let path = temp.path().join("CJK-Regular.OTF");
+        let payload = b"OTTO\x00\x01\x02\x03";
+        std::fs::write(&path, payload).unwrap();
+
+        let mut file = AssFile::new();
+        file.load_default(false);
+        file.add_attachment(&path).unwrap();
+        file.add_attachment_bytes("日本語.oTc", b"ttcf\x00\x02");
+        file.add_attachment_bytes("cover.png", b"png");
+        let raw = file.to_ass_string(false);
+        assert!(raw.contains("[Fonts]\nfontname: CJK-Regular.OTF\n"));
+        assert!(raw.contains("\nfontname: 日本語.oTc\n"));
+        assert!(raw.contains("[Graphics]\nfilename: cover.png\n"));
+
+        let read = crate::parser::AssParser::parse_str(&raw, false).unwrap();
+        assert_eq!(read.attachments.len(), 3);
+        for (original, parsed) in file.attachments.iter().zip(&read.attachments) {
+            assert_eq!(original.group(), parsed.group());
+            assert_eq!(original.get_filename(false), parsed.get_filename(false));
+            assert_eq!(original.decode_bytes(), parsed.decode_bytes());
+        }
     }
 
     #[test]

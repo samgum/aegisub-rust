@@ -219,6 +219,7 @@ pub struct AppContext {
     pub video: VideoController,
     pub audio: AudioController,
     use_audio_device: bool,
+    backup_on_open: bool,
     pub audio_dialogue_timing: DialogueTimingController,
     pub audio_karaoke_timing: KaraokeTimingController,
     pub visual_tool: VisualToolState,
@@ -403,6 +404,7 @@ impl AppContext {
             video,
             audio,
             use_audio_device: use_system_services,
+            backup_on_open: use_system_services,
             audio_dialogue_timing,
             audio_karaoke_timing,
             visual_tool: VisualToolState::new(VisualToolKind::Cross, res_vec, res_vec),
@@ -568,6 +570,11 @@ impl AppContext {
         let active_row = (file.properties.active_row.max(0) as usize)
             .min(file.events.len().saturating_sub(1));
 
+        let backup_error = if self.backup_on_open
+            && self.options.get_bool("App/Auto/Backup").unwrap_or(true)
+            && self.format_registry.get_writer(path).is_ok_and(|w| w.can_save(&file)) {
+            self.backup_original(path).err()
+        } else { None };
         self.subs.reset(file, Some(path.to_path_buf()));
         let mut sel = BTreeSet::new();
         sel.insert(active_row);
@@ -578,7 +585,35 @@ impl AppContext {
         self.refresh_original_text();
         self.sync_subtitles_provider();
         self.sync_audio_timing_from_selection();
-        self.set_status(format!("Loaded subtitles: {}", path.display()));
+        if let Some(error)=backup_error {
+            self.set_status(format!("Loaded {}. Backup failed: {error}",path.display()));
+        } else {
+            self.set_status(format!("Loaded subtitles: {}", path.display()));
+        }
+        Ok(())
+    }
+
+    fn backup_original(&self,path:&Path)->std::io::Result<()> {
+        use std::fs::{self,OpenOptions};
+        let option=self.options.get_string("Path/Auto/Backup").unwrap_or("?state/autoback");
+        let dir=if option.is_empty() {path.parent().unwrap_or(Path::new(".")).to_path_buf()} else { self.paths.decode(option) };
+        if path.parent()==Some(dir.as_path()) && path.file_stem().is_some_and(|x|x.to_string_lossy().ends_with(".ORIGINAL")) {return Ok(());}
+        fs::create_dir_all(&dir)?;
+        let mut name=path.file_stem().unwrap_or_default().to_owned();
+        name.push(".ORIGINAL");
+        if let Some(ext)=path.extension(){name.push(".");name.push(ext);}
+        let target=dir.join(name);
+        let mut source=fs::File::open(path)?;
+        let mut copy=match OpenOptions::new().write(true).create_new(true).open(&target) {
+            Ok(f)=>f,
+            Err(e) if e.kind()==std::io::ErrorKind::AlreadyExists=>return Ok(()),
+            Err(e)=>return Err(e),
+        };
+        if let Err(e)=std::io::copy(&mut source,&mut copy).and_then(|_|copy.sync_all()) {
+            drop(copy);
+            let _=fs::remove_file(target);
+            return Err(e);
+        }
         Ok(())
     }
 

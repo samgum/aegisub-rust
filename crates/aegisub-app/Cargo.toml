@@ -60,3 +60,6 @@ winresource = "0.1"
 
 [target.'cfg(target_os = "android")'.dependencies]
 jni = "0.21"
+
+[dev-dependencies]
+tempfile.workspace = true

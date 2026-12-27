@@ -723,7 +723,14 @@ pub fn show_video_box(
             let native_size = egui::vec2(native_h * ar, native_h);
             let fit =
                 (canvas_rect.width() / native_size.x).min(canvas_rect.height() / native_size.y);
-            ctx.video.update_fit_zoom(f64::from(fit));
+            let default_zoom = (ctx
+                .options
+                .get_int("Video/Default Zoom")
+                .unwrap_or(7)
+                .clamp(0, 63)
+                + 1) as f64
+                * 0.125;
+            ctx.video.update_fit_zoom(f64::from(fit).min(default_zoom));
             let old_zoom = ctx.video.zoom() as f32;
             let (px, py) = ctx.video.pan_offset();
             let mut pan = egui::vec2(px, py);
@@ -894,24 +901,52 @@ pub fn show_video_box(
             // Bottom VideoSlider with magenta keyframe ticks
             ui.add_space(1.0);
             let slider_h = if touch_friendly { 32.0 } else { 15.0 };
-            let (_,slider_rect) = ui.allocate_space(Vec2::new(ui.available_width().max(120.0), slider_h));
-            let slider_resp = ui.interact(slider_rect,egui::Id::new("video-seek"),Sense::click_and_drag());
-            if slider_resp.clicked() { slider_resp.request_focus(); }
+            let (_, slider_rect) =
+                ui.allocate_space(Vec2::new(ui.available_width().max(120.0), slider_h));
+            let slider_resp = ui.interact(
+                slider_rect,
+                egui::Id::new("video-seek"),
+                Sense::click_and_drag(),
+            );
+            if slider_resp.clicked() {
+                slider_resp.request_focus();
+            }
             let sp = ui.painter_at(slider_rect);
             sp.rect_filled(slider_rect, 1.0, Color32::from_gray(228));
-            sp.rect_stroke(slider_rect, 1.0, Stroke::new(1.0, if slider_resp.has_focus() {Color32::from_rgb(40,113,185)} else { Color32::from_gray(172) }));
+            sp.rect_stroke(
+                slider_rect,
+                1.0,
+                Stroke::new(
+                    1.0,
+                    if slider_resp.has_focus() {
+                        Color32::from_rgb(40, 113, 185)
+                    } else {
+                        Color32::from_gray(172)
+                    },
+                ),
+            );
 
             let denom = (frame_count - 1).max(1) as f32;
             // Draw magenta keyframe ticks
+            let key_color = ctx
+                .options
+                .get_color("Colour/Audio Display/Keyframe")
+                .map(super::color_to_egui_opaque)
+                .unwrap_or(Color32::from_rgb(240, 60, 235));
+            let mut last_x = f32::NEG_INFINITY;
             for &kf in ctx.video.keyframes() {
                 if kf >= 0 && kf < frame_count {
                     let x = slider_rect.left() + (kf as f32 / denom) * slider_rect.width();
+                    if x - last_x < 1.0 {
+                        continue;
+                    }
+                    last_x = x;
                     sp.line_segment(
                         [
                             Pos2::new(x, slider_rect.top() + 2.0),
                             Pos2::new(x, slider_rect.bottom() - 2.0),
                         ],
-                        Stroke::new(1.5_f32, Color32::from_rgb(240, 60, 235)),
+                        Stroke::new(1.5_f32, key_color),
                     );
                 }
             }

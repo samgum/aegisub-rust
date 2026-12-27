@@ -1260,6 +1260,7 @@ pub struct AegisubApp {
     rt: tokio::runtime::Runtime,
     async_tx: mpsc::Sender<AsyncJobResult>,
     async_rx: mpsc::Receiver<AsyncJobResult>,
+    recovery: Option<crate::recovery::Autosave>,
 }
 
 impl AegisubApp {
@@ -1294,6 +1295,7 @@ impl AegisubApp {
             rt,
             async_tx,
             async_rx,
+            recovery: interactive.then(crate::recovery::Autosave::default),
         }
     }
 }
@@ -1761,6 +1763,10 @@ impl eframe::App for AegisubApp {
             }
         });
 
+        if mobile && egui_ctx.data_mut(|d| d.remove_temp::<bool>(egui::Id::new("open-selected-editor"))).unwrap_or(false) {
+            self.state.mobile_tab=MobileTab::Edit;
+        }
+
         // 12. Real Multi-Viewport Detached Video (`egui::ViewportId`)
         if self.state.ctx.video_detached && self.state.ctx.video.is_loaded() {
             let vp_id = egui::ViewportId::from_hash_of("aegisub_detached_video");
@@ -1880,6 +1886,7 @@ impl eframe::App for AegisubApp {
             &mut self.state.dialogs.mkv_picker,
         );
         self.state.show_unsaved_prompt(egui_ctx);
+        if let Some(recovery) = &mut self.recovery { recovery.poll(egui_ctx,&mut self.state.ctx); }
     }
 }
 

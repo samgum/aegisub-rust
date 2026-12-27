@@ -16,8 +16,8 @@ pub(super) fn selection_bounds(ctx: &AppContext, duration: i64) -> Option<(i64, 
     let mut bounds = (duration, 0i64);
     for &idx in &ctx.selection.selected_indices {
         let line = ctx.subs.file().events.get(idx)?;
-        bounds.0 = bounds.0.min(i64::from(line.start.ms()).max(0));
-        bounds.1 = bounds.1.max(i64::from(line.end.ms()).min(duration));
+        bounds.0 = bounds.0.min(i64::from(line.start.raw_ms()).max(0));
+        bounds.1 = bounds.1.max(i64::from(line.end.raw_ms()).min(duration));
     }
     (bounds.0 < bounds.1).then_some(bounds)
 }
@@ -79,14 +79,16 @@ impl TimingPlan {
                 match mode {
                     TimingOutputMode::ReplaceAll => *events = new_lines,
                     TimingOutputMode::ReplaceInRange => {
-                        // Match dialog_ai_timing.cpp: comments survive, both midpoint limits inclusive.
+                        // As in dialog_ai_timing.cpp, comments survive and the midpoint limits are inclusive.
+                        // Use the input timestamp before ASS display rounding, to preserve sub-centisecond TTML boundaries.
                         events.retain(|ev| {
-                            let mid = (i64::from(ev.start.ms()) + i64::from(ev.end.ms())) / 2;
+                            let mid =
+                                (i64::from(ev.start.raw_ms()) + i64::from(ev.end.raw_ms())) / 2;
                             ev.comment || !(start..=end).contains(&mid)
                         });
                         let at = events
                             .iter()
-                            .position(|ev| i64::from(ev.start.ms()) >= start)
+                            .position(|ev| i64::from(ev.start.raw_ms()) >= start)
                             .unwrap_or(events.len());
                         events.splice(at..at, new_lines);
                     }
@@ -180,7 +182,7 @@ mod tests {
         assert!(plan.apply(&mut ctx, std::slice::from_ref(&result)).is_err());
         result.source_line_id = i64::from(id);
         plan.apply(&mut ctx, &[result]).unwrap();
-        assert_eq!(ctx.subs.file().events[1].start.ms(), 500);
+        assert_eq!(ctx.subs.file().events[1].start.raw_ms(), 500);
         assert_eq!(ctx.subs.file().events[1].text, "line 1");
     }
 }

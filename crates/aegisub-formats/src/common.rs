@@ -54,18 +54,50 @@ pub fn read_text_file(path: &Path, encoding: Option<&str>) -> Result<String> {
     Ok(decoded.strip_prefix('\u{FEFF}').unwrap_or(&decoded).to_string())
 }
 
-/// Write a UTF-8 string to disk encoded in `encoding` (defaults to UTF-8).
-pub fn write_text_file(path: &Path, content: &str, encoding: Option<&str>) -> Result<()> {
-    let enc = match encoding {
-        Some(e) if !e.trim().is_empty() => e.trim(),
-        _ => "utf-8",
-    };
-    if enc.eq_ignore_ascii_case("utf-8") || enc.eq_ignore_ascii_case("utf8") {
-        fs::write(path, content.as_bytes())?;
-    } else {
-        let bytes = encode_string(content, enc)?;
-        fs::write(path, bytes)?;
+/// The lower-level encoder may substitute question marks or HTML numeric
+/// references. Never replace a user's subtitle with a lossy conversion.
+pub(crate) fn encode_checked(content: &str, encoding: &str) -> Result<Vec<u8>> {
+    let bytes = encode_string(content, encoding)?;
+    if decode_bytes(&bytes, encoding)? != content {
+        return Err(Error::Unsupported(format!(
+            "{encoding} cannot represent this subtitle without loss. Choose UTF-8."
+        )));
     }
+    Ok(bytes)
+}
+
+/// Write text in the requested encoding. Keep XML declarations and byte order
+/// marks consistent so other programs can open the result without a UI override.
+pub fn write_text_file(path: &Path, content: &str, encoding: Option<&str>) -> Result<()> {
+    let enc = encoding.unwrap_or_default().trim().to_ascii_lowercase();
+    let (label, bom): (&str, &[u8]) = match enc.as_str() {
+        "" | "utf-8" | "utf8" => {
+            fs::write(path, content.as_bytes())?;
+            return Ok(());
+        }
+        "utf-16" | "utf-16le" | "utf16le" => ("utf-16le", &[0xff, 0xfe]),
+        "utf-16be" | "utf16be" => ("utf-16be", &[0xfe, 0xff]),
+        "utf-32le" | "utf32le" => ("utf-32le", &[0xff, 0xfe, 0, 0]),
+        "utf-32be" | "utf32be" => ("utf-32be", &[0, 0, 0xfe, 0xff]),
+        other => (other, &[]),
+    };
+    let mut text = std::borrow::Cow::Borrowed(content);
+    if content.starts_with("<?xml ") && ["ttml", "dfxp", "ttxt"].iter().any(|ext| has_extension(path, ext)) {
+        let xml_label = match bom.len() {
+            2 => "UTF-16",
+            4 => "UTF-32",
+            _ => label,
+        };
+        text = std::borrow::Cow::Owned(content.replacen("encoding=\"UTF-8\"", &format!("encoding=\"{xml_label}\""), 1));
+    }
+    let bytes = if bom.is_empty() {
+        encode_checked(&text, label)?
+    } else {
+        let mut bytes = bom.to_vec();
+        bytes.extend(encode_string(text.trim_start_matches('\u{feff}'), label)?);
+        bytes
+    };
+    fs::write(path, bytes)?;
     Ok(())
 }
 

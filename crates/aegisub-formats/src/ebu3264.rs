@@ -12,13 +12,13 @@ use std::path::Path;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use aegisub_ass::{AssDialogue, AssDialogueBlock, AssDialogueBlockOverride, AssFile, AssStyle};
-use aegisub_core::charset::{encode_string, iso6937_encode};
+use aegisub_core::charset::iso6937_encode;
 use aegisub_core::line_wrap::{wrap_lines, WrapMode};
 use aegisub_core::vfr::{Framerate, TimeMode};
 use serde::{Deserialize, Serialize};
 
 use crate::common::{
-    merge_identical, recombine_overlaps, strip_comments, SubtitleFormat,
+    encode_checked, merge_identical, recombine_overlaps, strip_comments, SubtitleFormat,
 };
 use crate::{Error, Result};
 
@@ -137,11 +137,11 @@ impl EbuExportSettings {
     /// Encode UTF-8 text into the configured EBU STL character set.
     pub fn encode_text(&self, text: &str) -> Result<Vec<u8>> {
         match self.text_encoding {
-            EbuTextEncoding::Iso6937_2 => Ok(iso6937_encode(text, true)?),
-            EbuTextEncoding::Iso8859_5 => Ok(encode_string(text, "iso-8859-5")?),
-            EbuTextEncoding::Iso8859_6 => Ok(encode_string(text, "iso-8859-6")?),
-            EbuTextEncoding::Iso8859_7 => Ok(encode_string(text, "iso-8859-7")?),
-            EbuTextEncoding::Iso8859_8 => Ok(encode_string(text, "iso-8859-8")?),
+            EbuTextEncoding::Iso6937_2 => Ok(iso6937_encode(text, false)?),
+            EbuTextEncoding::Iso8859_5 => encode_checked(text, "iso-8859-5"),
+            EbuTextEncoding::Iso8859_6 => encode_checked(text, "iso-8859-6"),
+            EbuTextEncoding::Iso8859_7 => encode_checked(text, "iso-8859-7"),
+            EbuTextEncoding::Iso8859_8 => encode_checked(text, "iso-8859-8"),
             EbuTextEncoding::Utf8 => Ok(text.as_bytes().to_vec()),
         }
     }

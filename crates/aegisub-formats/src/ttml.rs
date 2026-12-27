@@ -104,7 +104,18 @@ pub fn parse_ttml_time(value: &str) -> Option<i64> {
 
 /// Sniff a prefix buffer (up to 4096 bytes) to determine whether an `.xml` file has a
 /// `<tt>` (or `<prefix:tt>`) root element, skipping BOM, XML declarations, comments, and DOCTYPE.
-pub fn looks_like_ttml(mut prefix: &[u8]) -> bool {
+pub fn looks_like_ttml(prefix: &[u8]) -> bool {
+    if prefix.starts_with(&[0xff, 0xfe]) || prefix.starts_with(&[0xfe, 0xff])
+        || prefix.starts_with(&[0, 0, 0xfe, 0xff])
+    {
+        let (encoding, _) = aegisub_core::charset::detect_encoding(prefix);
+        return aegisub_core::charset::decode_bytes(prefix, &encoding)
+            .is_ok_and(|xml| looks_like_ttml_utf8(xml.as_bytes()));
+    }
+    looks_like_ttml_utf8(prefix)
+}
+
+fn looks_like_ttml_utf8(mut prefix: &[u8]) -> bool {
     if prefix.starts_with(&[0xEF, 0xBB, 0xBF]) {
         prefix = &prefix[3..];
     }
@@ -1122,11 +1133,11 @@ impl SubtitleFormat for TtmlSubtitleFormat {
         let mut ordered: Vec<_> = src.events.iter()
             .filter(|line| !line.comment && !line.get_stripped_text().trim().is_empty())
             .collect();
-        ordered.sort_by_key(|line| line.start);
+        ordered.sort_by_key(|line| line.start.raw_ms());
         let mut leads = BTreeMap::new();
         let mut auxiliary: BTreeMap<(&str, &str), Vec<(usize, String)>> = BTreeMap::new();
         for line in ordered {
-            let key = (line.start.ms(), line.end.ms(), song_part(line));
+            let key = (line.start.raw_ms(), line.end.raw_ms(), song_part(line));
             if let Some(kind) = auxiliary_role(line) {
                 if let Some(&idx) = leads.get(&key) {
                     auxiliary.entry(kind).or_default().push((idx, line.get_stripped_text()));
@@ -1223,8 +1234,8 @@ impl SubtitleFormat for TtmlSubtitleFormat {
         let mut line_idx = 0usize;
         for line in rows {
             line_idx += 1;
-            let start_ms = line.start.ms() as i64;
-            let end_ms = (line.end.ms() as i64).max(start_ms);
+            let start_ms = line.start.raw_ms() as i64;
+            let end_ms = (line.end.raw_ms() as i64).max(start_ms);
             let actor = line.actor.trim();
             let is_bg = has_role(line, "x-bg");
             let part = song_part(line);
@@ -1263,8 +1274,11 @@ impl SubtitleFormat for TtmlSubtitleFormat {
                         continue;
                     }
                     any_text = true;
-                    let s_begin = (syl.start_time as i64).max(start_ms);
-                    let mut s_end = (syl.start_time as i64 + syl.duration as i64).max(s_begin);
+                    // ASS syllable offsets use a centisecond-rounded line origin.
+                    // Restore the exact media origin before emitting TTML.
+                    let offset = i64::from(syl.start_time) - i64::from(line.start.ms());
+                    let s_begin = (start_ms + offset).max(start_ms);
+                    let mut s_end = (s_begin + i64::from(syl.duration)).max(s_begin);
                     if end_ms > start_ms && s_end > end_ms {
                         s_end = end_ms;
                     }

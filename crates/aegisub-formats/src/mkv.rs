@@ -901,8 +901,8 @@ fn extract_track(source: impl Read + Seek, preferred_track: Option<u64>) -> Resu
                     let line = format!(
                         "Dialogue: {},{},{},{}",
                         layer,
-                        sub_start.ass_formatted(false),
-                        sub_end.ass_formatted(false),
+                        sub_start.ass_formatted(true),
+                        sub_end.ass_formatted(true),
                         &text[second + 1..]
                     );
                     sub_list.push((read_order, line));
@@ -914,8 +914,8 @@ fn extract_track(source: impl Read + Seek, preferred_track: Option<u64>) -> Resu
                         .replace('\n', "\\N");
                     let line = format!(
                         "Dialogue: 0,{},{},Default,,0,0,0,,{}",
-                        sub_start.ass_formatted(false),
-                        sub_end.ass_formatted(false),
+                        sub_start.ass_formatted(true),
+                        sub_end.ass_formatted(true),
                         converted
                     );
                     let order = sub_list.len() as i32;

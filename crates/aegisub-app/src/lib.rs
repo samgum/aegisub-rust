@@ -6,18 +6,19 @@
 mod android;
 #[cfg(any(test, all(feature = "android", target_os = "android")))]
 mod android_document;
-mod media_audio;
-mod media_index;
-mod profile;
-mod shortcuts;
-mod fonts;
-#[cfg(feature = "desktop")]
-mod screenshots;
-#[cfg(feature="desktop")]
-mod playback_check;
 pub mod app;
 pub mod async_jobs;
 pub mod bridge;
+mod fonts;
+mod media_audio;
+mod media_index;
+#[cfg(feature = "desktop")]
+mod playback_check;
+mod profile;
+mod recovery;
+#[cfg(feature = "desktop")]
+mod screenshots;
+mod shortcuts;
 pub mod ui;
 
 use std::path::PathBuf;
@@ -62,31 +63,44 @@ pub fn run_screenshot_suite(dir: PathBuf) -> eframe::Result {
 }
 
 #[cfg(feature = "desktop")]
-pub fn run_playback_check(file: PathBuf, report:PathBuf)->eframe::Result {
-    run_window(Some(file),Some(report))
+pub fn run_playback_check(file: PathBuf, report: PathBuf) -> eframe::Result {
+    run_window(Some(file), Some(report))
 }
 
-#[cfg(feature="desktop")]
+#[cfg(feature = "desktop")]
 fn run_window(initial_file: Option<PathBuf>, suite: Option<PathBuf>) -> eframe::Result {
-    let icon = eframe::icon_data::from_png_bytes(include_bytes!("../../../assets/icons/aegisub.png"))
-        .expect("embedded application icon");
+    let icon =
+        eframe::icon_data::from_png_bytes(include_bytes!("../../../assets/icons/aegisub.png"))
+            .expect("embedded application icon");
     let capture = suite.is_some();
     let options = eframe::NativeOptions {
         persist_window: !capture,
         viewport: egui::ViewportBuilder::default()
             .with_icon(icon)
-            .with_inner_size(if capture { [1680.0, 1050.0] } else { [1366.0, 840.0] })
+            .with_inner_size(if capture {
+                [1680.0, 1050.0]
+            } else {
+                [1366.0, 840.0]
+            })
             .with_min_inner_size([320.0, 420.0])
             .with_title("Aegisub-Rust (SGMY 3.5.1)"),
         ..Default::default()
     };
 
     eframe::run_native(
-        if capture { "Aegisub-Rust Visual QA" } else { "Aegisub-Rust" },
+        if capture {
+            "Aegisub-Rust Visual QA"
+        } else {
+            "Aegisub-Rust"
+        },
         options,
         Box::new(move |cc| {
-            if let (Some(file),Some(out)) = (&initial_file,&suite) {
-                Ok(Box::new(playback_check::Check::new(cc,file.clone(),out.clone())))
+            if let (Some(file), Some(out)) = (&initial_file, &suite) {
+                Ok(Box::new(playback_check::Check::new(
+                    cc,
+                    file.clone(),
+                    out.clone(),
+                )))
             } else if let Some(dir) = suite {
                 Ok(Box::new(screenshots::Suite::new(cc, dir)))
             } else {
@@ -397,10 +411,7 @@ mod tests {
     fn visual_tool_extract_and_apply_tag_edits() {
         let mut state = AegisubAppState::new_headless();
         state.ctx.subs.file_mut().events[0].text = r"{\pos(100,200)\frz15}Hello".to_string();
-        state
-            .ctx
-            .subs
-            .commit("init", CommitType::DIAG_TEXT, None);
+        state.ctx.subs.commit("init", CommitType::DIAG_TEXT, None);
 
         let vis = extract_visual_line_state(
             0,
@@ -424,8 +435,12 @@ mod tests {
             Some("drag subtitle"),
         );
         assert!(changed);
-        assert!(state.ctx.subs.file().events[0].text.contains(r"\pos(320,180)"));
-        assert!(!state.ctx.subs.file().events[0].text.contains(r"\pos(100,200)"));
+        assert!(state.ctx.subs.file().events[0]
+            .text
+            .contains(r"\pos(320,180)"));
+        assert!(!state.ctx.subs.file().events[0]
+            .text
+            .contains(r"\pos(100,200)"));
     }
 
     // ========================================================================
@@ -472,7 +487,11 @@ mod tests {
         } else if id <= 0xFFFF {
             vec![(id >> 8) as u8, (id & 0xFF) as u8]
         } else if id <= 0xFF_FFFF {
-            vec![(id >> 16) as u8, ((id >> 8) & 0xFF) as u8, (id & 0xFF) as u8]
+            vec![
+                (id >> 16) as u8,
+                ((id >> 8) & 0xFF) as u8,
+                (id & 0xFF) as u8,
+            ]
         } else {
             id.to_be_bytes().to_vec()
         }
@@ -639,7 +658,7 @@ mod tests {
 
         state.dialogs.sgmy.ai_busy = true;
         state.apply_async_job_result(AsyncJobResult::AiAnalysis(Ok(
-            "Subject + Verb analysis".into(),
+            "Subject + Verb analysis".into()
         )));
         assert_eq!(
             state.dialogs.sgmy.ai_analysis_result,
@@ -751,7 +770,8 @@ mod tests {
         }
         assert_eq!(drained, 8);
 
-        let (status, batch, list, sel, style, qa, undo, redo) = worker.join().expect("bridge thread");
+        let (status, batch, list, sel, style, qa, undo, redo) =
+            worker.join().expect("bridge thread");
         assert_eq!(status["ok"], true);
         assert_eq!(status["line_count"], 1);
         assert_eq!(batch["ok"], true);
@@ -790,7 +810,12 @@ mod tests {
             .expect("dummy video");
         state.execute_command("audio/open/blank");
 
-        assert!(state.ctx.audio.player().and_then(|p| p.pull_handle()).is_some());
+        assert!(state
+            .ctx
+            .audio
+            .player()
+            .and_then(|p| p.pull_handle())
+            .is_some());
         state.execute_command("video/play");
         assert!(state.ctx.video.is_playing());
         assert!(state.ctx.audio.is_playing());

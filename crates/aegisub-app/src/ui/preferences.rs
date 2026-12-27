@@ -129,7 +129,10 @@ fn opt_string(opts: &mut Options, key: &str, default: &str, ui: &mut Ui, label: 
     let mut val = opts.get_string(key).unwrap_or(default).to_string();
     ui.horizontal(|ui| {
         ui.label(tr(label));
-        if ui.add(egui::TextEdit::singleline(&mut val).desired_width(ui.available_width()-12.0)).changed() {
+        if ui
+            .add(egui::TextEdit::singleline(&mut val).desired_width(ui.available_width() - 12.0))
+            .changed()
+        {
             opts.insert(key, OptionValue::String(val));
         }
     });
@@ -208,8 +211,11 @@ pub fn apply_preferences(ctx: &mut AppContext, state: &PreferencesState) {
             .max(1) as usize,
     };
     ctx.overflow_checker.set_config(overflow_cfg);
-    let provider = ctx.options.get_string("Subtitle/Provider")
-        .unwrap_or(aegisub_commands::SUBTITLES_PROVIDERS[0]).to_owned();
+    let provider = ctx
+        .options
+        .get_string("Subtitle/Provider")
+        .unwrap_or(aegisub_commands::SUBTITLES_PROVIDERS[0])
+        .to_owned();
     if ctx.select_subtitle_provider(&provider) {
         ctx.set_status(tr("Preferences applied"));
     } else {
@@ -404,13 +410,15 @@ fn show_pref_page(ui: &mut Ui, state: &mut PreferencesState, registry: &CommandR
                 ui,
                 "Enable Subtitle Overflow Highlighting",
             );
-            let mut mode = opts.get_int("Subtitle/Overflow Highlight/Mode").unwrap_or_default();
+            let mut mode = opts
+                .get_int("Subtitle/Overflow Highlight/Mode")
+                .unwrap_or_default();
             ui.horizontal_wrapped(|ui| {
                 ui.label(tr("Overflow detection"));
-                ui.selectable_value(&mut mode,0,tr("Rendered width"));
-                ui.selectable_value(&mut mode,1,tr("Character count"));
+                ui.selectable_value(&mut mode, 0, tr("Rendered width"));
+                ui.selectable_value(&mut mode, 1, tr("Character count"));
             });
-            opts.insert("Subtitle/Overflow Highlight/Mode",OptionValue::Int(mode));
+            opts.insert("Subtitle/Overflow Highlight/Mode", OptionValue::Int(mode));
             opt_int(
                 opts,
                 "Subtitle/Overflow Highlight/Character Limit",
@@ -501,7 +509,11 @@ fn show_pref_page(ui: &mut Ui, state: &mut PreferencesState, registry: &CommandR
             let [rust, native] = aegisub_commands::SUBTITLES_PROVIDERS;
             let available = aegisub_render::PureRustSubtitlesProvider::libass_available();
             let current = opts.get_string("Subtitle/Provider").unwrap_or(rust);
-            let mut choice = if available && current == native { native } else { rust };
+            let mut choice = if available && current == native {
+                native
+            } else {
+                rust
+            };
             ui.horizontal_wrapped(|ui| {
                 ui.label(tr("Subtitle Renderer Provider:"));
                 egui::ComboBox::from_id_salt("subtitle-renderer")
@@ -560,13 +572,13 @@ fn show_pref_page(ui: &mut Ui, state: &mut PreferencesState, registry: &CommandR
             opt_color(
                 opts,
                 "Colour/Subtitle Grid/Standard",
-                Color::rgb(255, 255, 255),
+                Color::rgb(0, 0, 0),
                 ui,
                 "Grid Standard Text",
             );
             opt_color(
                 opts,
-                "Colour/Subtitle Grid/Selection",
+                "Colour/Subtitle Grid/Background/Selection",
                 Color::rgb(206, 255, 231),
                 ui,
                 "Grid Selection Background",
@@ -822,13 +834,24 @@ fn show_pref_page(ui: &mut Ui, state: &mut PreferencesState, registry: &CommandR
                 ui,
                 "Cap 4K HDR preview resolution to 1920x1080",
             );
-            opt_string(
-                opts,
-                "Video/Default Zoom",
-                "100",
-                ui,
-                "Default video zoom (%):",
-            );
+            let index = opts.get_int("Video/Default Zoom").unwrap_or(7);
+            let mut percent = (index + 1) as f64 * 12.5;
+            ui.horizontal(|ui| {
+                ui.label(tr("Default video zoom (%):"));
+                if ui
+                    .add(
+                        egui::DragValue::new(&mut percent)
+                            .range(12.5..=800.0)
+                            .speed(12.5),
+                    )
+                    .changed()
+                {
+                    opts.insert(
+                        "Video/Default Zoom",
+                        OptionValue::Int((percent / 12.5).round() as i64 - 1),
+                    );
+                }
+            });
         }
     }
 }
