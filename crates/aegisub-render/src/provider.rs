@@ -2040,11 +2040,11 @@ mod tests {
         };
         assert!(provider.render_to_pixmap(6.0, 640, 360).is_none());
         let empty = render(&provider, 6.0, 640, false);
-        assert_eq!(empty, VideoFrame::new_blank(640, 360, false));
+        assert!(empty == VideoFrame::new_blank(640, 360, false));
         let first = render(&provider, 1.0, 640, false);
-        assert_ne!(first, empty);
+        assert!(first != empty);
         let cache = provider.overlay.lock().clone().unwrap();
-        assert_eq!(first, render(&provider, 2.0, 640, false));
+        assert!(first == render(&provider, 2.0, 640, false));
         assert!(Arc::ptr_eq(
             &cache,
             provider.overlay.lock().as_ref().unwrap()
@@ -2059,15 +2059,12 @@ mod tests {
             &cache,
             provider.overlay.lock().as_ref().unwrap()
         ));
-        assert_eq!(render(&provider, 5.0, 640, false), empty);
-        assert_eq!(render(&provider, 0.0, 640, false), first);
+        assert!(render(&provider, 5.0, 640, false) == empty);
+        assert!(render(&provider, 0.0, 640, false) == first);
         file.events[0].text = r"{\move(120,180,500,180)}动画".into();
         provider.load_subtitles(&file, None);
         assert!(provider.overlay.lock().is_none());
-        assert_ne!(
-            render(&provider, 1.0, 640, false),
-            render(&provider, 3.0, 640, false)
-        );
+        assert!(render(&provider, 1.0, 640, false) != render(&provider, 3.0, 640, false));
     }
 
     #[test]
@@ -2124,7 +2121,7 @@ mod tests {
         let before = provider.get_rendered_bounds(1.0, 640, 360);
         let mut draft = file.styles[0].clone();
         draft.primary = Color::rgb(255, 0, 0);
-        let sample = |style| {
+        let sample = |style: &AssStyle| {
             provider
                 .render_style_preview(style, "字幕", (320, 96), 1.0)
                 .unwrap()
@@ -2135,7 +2132,7 @@ mod tests {
             .any(|p| p[0] > 200 && p[1] == 0 && p[2] == 0));
         draft.angle = 25.0;
         draft.italic = true;
-        assert_ne!(red, sample(&draft));
+        assert!(red != sample(&draft));
         assert_eq!(before, provider.get_rendered_bounds(1.0, 640, 360));
     }
 

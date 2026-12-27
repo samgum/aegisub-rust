@@ -55,14 +55,19 @@ jobs:
       - name: Run all unit and integration tests
         run: cargo test --workspace --all-targets --no-fail-fast
       - name: Run Clippy
+        if: "!cancelled()"
         run: cargo clippy --workspace --all-targets --no-deps
       - name: Build release binaries
+        id: build
+        if: "!cancelled()"
         run: cargo build --release -p aegisub-app -p aegisub-cli
       - name: Capture release GUI using software OpenGL
         id: screenshots
+        if: "!cancelled() && steps.build.outcome == 'success'"
         run: |
           timeout 180s xvfb-run -a -s "-screen 0 1920x1200x24" env LIBGL_ALWAYS_SOFTWARE=1 \
             target/release/aegisub-rust --screenshot-suite screenshots
+          test "$(find screenshots -name '*.png' | wc -l)" -eq 28
       - name: Upload GUI screenshots including partial results
         if: always() && steps.screenshots.outcome != 'skipped'
         uses: actions/upload-artifact@v4
