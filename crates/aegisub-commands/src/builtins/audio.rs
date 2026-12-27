@@ -22,15 +22,17 @@ fn adjust_playback_speed(ctx: &mut AppContext, direction: i32) {
     let mut next_pct = cur_pct;
     if direction > 0 {
         for &cand in &PLAYBACK_SPEED_PRESETS {
-            if cand > cur_pct {
-                next_pct = cand;
+            let cand_i = cand as i32;
+            if cand_i > cur_pct {
+                next_pct = cand_i;
                 break;
             }
         }
     } else {
         for &cand in PLAYBACK_SPEED_PRESETS.iter().rev() {
-            if cand < cur_pct {
-                next_pct = cand;
+            let cand_i = cand as i32;
+            if cand_i < cur_pct {
+                next_pct = cand_i;
                 break;
             }
         }

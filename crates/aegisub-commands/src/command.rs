@@ -93,7 +93,7 @@ impl LuaMacroCommand {
             menu_name: name,
             display_name: display,
             help: m.feature.description.clone(),
-            has_validate: m.feature.has_validate,
+            has_validate: m.feature.has_validation,
             has_is_active: m.feature.has_is_active,
         }
     }

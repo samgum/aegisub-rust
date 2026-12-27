@@ -348,7 +348,10 @@ async fn execute_tool_call(
     };
 
     match client.post_api(endpoint, &payload).await {
-        Ok(resp) => (resp.body, !resp.is_success()),
+        Ok(resp) => {
+            let is_err = !resp.is_success();
+            (resp.body, is_err)
+        }
         Err(e) => (format!("Bridge connection failed: {e}"), true),
     }
 }
