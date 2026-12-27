@@ -88,15 +88,27 @@ def choose(name):
         if launcher_blocked(root):
             continue
         matches = {}
-        texts = {node.get('text') for node in root.iter('node')}
-        drawer_open = 'Downloads' in texts and ('Recent' in texts or 'Images' in texts) and 'Audio' in texts
+        # Recent and Downloads also contain filter chips labelled Images and
+        # Audio. Identify the actual file list by its accessibility container.
+        entries = {
+            item for view in root.iter('node')
+            if view.get('resource-id', '').endswith(':id/dir_list')
+            for item in view.iter('node')
+        }
+        drawer_open = any(
+            node not in entries and node.get('text') == 'Downloads'
+            and node.get('resource-id', '').endswith(':id/title')
+            for node in root.iter('node')
+        )
         for node in root.iter('node'):
             label = node.get('text') or node.get('content-desc') or ''
             if not node.get('package', '').endswith('.documentsui'):
                 continue
-            if not drawer_open and node.get('text') == name and node.get('enabled') == 'true':
+            if (not drawer_open and node in entries and node.get('text') == name
+                    and node.get('resource-id') == 'android:id/title' and node.get('enabled') == 'true'):
                 matches['file'] = node
-            if drawer_open and node.get('text') == 'Downloads':
+            if (drawer_open and node not in entries and node.get('text') == 'Downloads'
+                    and node.get('resource-id', '').endswith(':id/title')):
                 matches['Downloads'] = node
             if not drawer_open and label in ('Show roots', 'Open navigation drawer', 'Show navigation drawer'):
                 matches['drawer'] = node
