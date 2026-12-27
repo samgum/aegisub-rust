@@ -3342,7 +3342,7 @@ return if label == "ok" then sum else -1
     #[test]
     fn transpiles_classes_methods_compound_assign_and_interp() {
         let res: String = eval_moon(
-            r#"
+            r##"
 class Greeter
     new: (@prefix) =>
     greet: (name) =>
@@ -3352,7 +3352,7 @@ class Greeter
 
 g = Greeter "Hello"
 return g\greet "MoonScript"
-"#,
+"##,
         );
         assert_eq!(res, "Hello, MoonScript!");
     }
