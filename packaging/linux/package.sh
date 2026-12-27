@@ -49,7 +49,7 @@ Priority: optional
 Maintainer: Aegisub Rust contributors <noreply@github.com>
 Homepage: https://github.com/samgum/aegisub-rust
 Installed-Size: $(du -sk "$root/usr" | cut -f1)
-Depends: $deps, libgl1, libegl1, libxkbcommon0, libx11-6, libxcursor1, libxi6, libxrandr2, libwayland-client0
+Depends: $deps, libgl1, libegl1, libxkbcommon0, libxkbcommon-x11-0, libx11-6, libxcursor1, libxi6, libxrandr2, libwayland-client0
 Recommends: ffmpeg, xdg-desktop-portal
 Description: Aegisub Rust subtitle editor and CLI
  Edit and time subtitles with a graphical editor, CLI and MCP server.
