@@ -736,7 +736,7 @@ impl AegisubAppState {
             preferred_port: port,
             info_file_path,
         };
-        let handler: Arc<dyn ControlBridgeHandler> = Arc::clone(&self.bridge_handler);
+        let handler: Arc<dyn ControlBridgeHandler> = self.bridge_handler.clone();
         match ControlBridgeServer::start(cfg, handler) {
             Ok(srv) => {
                 let msg = format!("Control Bridge listening at {}", srv.base_url());

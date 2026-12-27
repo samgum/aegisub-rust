@@ -2499,7 +2499,7 @@ fn show_control_bridge_dialog(
             preferred_port: st.bridge_port_input,
             info_file_path,
         };
-        let handler: Arc<dyn aegisub_tools::ControlBridgeHandler> = Arc::clone(bridge_handler);
+        let handler: Arc<dyn aegisub_tools::ControlBridgeHandler> = bridge_handler.clone();
         match ControlBridgeServer::start(cfg, handler) {
             Ok(srv) => {
                 st.bridge_status = format!("Control Bridge listening at {}", srv.base_url());
