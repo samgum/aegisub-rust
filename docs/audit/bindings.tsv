@@ -1,0 +1,260 @@
+command	cpp_literal	rust_builtin_literal	references
+am/manager	automation.cpp:71	1	
+am/meta	automation.cpp:83	1	toolbar/main
+am/reload	automation.cpp:46	1	
+am/reload/autoload	automation.cpp:59	1	
+app/about	app.cpp:54	1	menu/main/help
+app/bring_to_front	app.cpp:291	1	osx/menu/main/window
+app/display/audio_subs	app.cpp:66	1	menu/main/view
+app/display/full	app.cpp:86	1	menu/main/view
+app/display/subs	app.cpp:106	1	menu/main/view
+app/display/video_subs	app.cpp:122	1	menu/main/view
+app/exit	app.cpp:142	1	menu_platform/main/file | hotkey/Default=Ctrl-Q | osx/menu/main/file
+app/hide	app.cpp:302	1	
+app/hide_others	app.cpp:313	1	
+app/language	app.cpp:153	1	menu/main/view
+app/log	app.cpp:178	1	menu/main/help
+app/maximize	app.cpp:280	1	osx/menu/main/window
+app/minimize	app.cpp:269	1	osx/hotkey/Default=Ctrl-M | osx/menu/main/window
+app/new_window	app.cpp:190	1	menu_platform/main/file
+app/options	app.cpp:202	1	menu/main/view | toolbar/main | hotkey/Default=Alt-O
+app/show_all	app.cpp:324	1	
+app/toggle/global_hotkeys	app.cpp:218	1	toolbar/audio | hotkey/Audio=Ctrl-KP_Multiply
+app/toggle/toolbar	app.cpp:236	1	menu/main/view | osx/hotkey/Default=Ctrl-Alt-T
+app/updates	app.cpp:257	1	menu/main/help
+audio/close	audio.cpp:65	1	menu/main/audio
+audio/commit	audio.cpp:338	1	toolbar/audio | hotkey/Always=KP_Enter | hotkey/Audio=Enter,G
+audio/commit/default	audio.cpp:355	1	hotkey/Audio=Shift-G
+audio/commit/next	audio.cpp:370	1	
+audio/commit/stay	audio.cpp:385	1	
+audio/go_to	audio.cpp:397	1	toolbar/audio
+audio/go_to/end	audio.cpp:420	1	
+audio/go_to/start	audio.cpp:409	1	
+audio/karaoke	audio.cpp:596	1	toolbar/audio
+audio/open	audio.cpp:77	1	menu/main/audio
+audio/open/blank	audio.cpp:94	1	menu/main/audio
+audio/open/noise	audio.cpp:105	1	menu/main/audio
+audio/open/video	audio.cpp:116	1	menu/main/audio
+audio/opt/autocommit	audio.cpp:528	1	toolbar/audio
+audio/opt/autonext	audio.cpp:545	1	toolbar/audio
+audio/opt/autoscroll	audio.cpp:511	1	toolbar/audio
+audio/opt/spectrum	audio.cpp:562	1	toolbar/audio
+audio/opt/vertical_link	audio.cpp:579	1	
+audio/play/current	audio.cpp:193	1	
+audio/play/line	audio.cpp:205	1	toolbar/audio | hotkey/Audio=R
+audio/play/selection	audio.cpp:220	1	toolbar/audio | hotkey/Always=KP_5 | hotkey/Audio=S,Space | hotkey/Styling Assistant=End | hotkey/Translation Assistant=End
+audio/play/selection/after	audio.cpp:281	1	toolbar/audio | hotkey/Always=KP_3 | hotkey/Audio=W
+audio/play/selection/before	audio.cpp:267	1	toolbar/audio | hotkey/Always=KP_1 | hotkey/Audio=Q
+audio/play/selection/begin	audio.cpp:309	1	toolbar/audio | hotkey/Audio=E
+audio/play/selection/end	audio.cpp:295	1	toolbar/audio | hotkey/Audio=D
+audio/play/to_end	audio.cpp:325	1	toolbar/audio | hotkey/Audio=T
+audio/play/toggle	audio.cpp:233	1	hotkey/Audio=B
+audio/playback/speed/decrease	audio.cpp:500	1	hotkey/Audio=Ctrl-Shift-Down
+audio/playback/speed/increase	audio.cpp:489	1	hotkey/Audio=Ctrl-Shift-Up
+audio/save/clip	audio.cpp:165	1	menu/grid_context
+audio/scroll/left	audio.cpp:431	1	hotkey/Audio=A
+audio/scroll/right	audio.cpp:442	1	hotkey/Audio=F
+audio/stop	audio.cpp:249	1	toolbar/audio | hotkey/Always=KP_8 | hotkey/Audio=H
+audio/view/spectrum	audio.cpp:133	1	menu/main/audio
+audio/view/waveform	audio.cpp:149	1	menu/main/audio
+collab/host	collab.cpp:17	1	menu/main/collaboration
+collab/join	collab.cpp:28	1	menu/main/collaboration
+collab/leave	collab.cpp:68	1	menu/main/collaboration
+collab/lock_selected	collab.cpp:84	1	menu/grid_context | menu/main/collaboration
+collab/panel	collab.cpp:39	1	menu/main/collaboration
+collab/save_copy	collab.cpp:116	1	menu/main/collaboration
+collab/unlock_selected	collab.cpp:100	1	menu/grid_context | menu/main/collaboration
+collab/voice	collab.cpp:50	1	menu/main/collaboration
+edit/clear	edit.cpp:1222	1	
+edit/clear/text	edit.cpp:1236	1	
+edit/color/outline	edit.cpp:413	1	hotkey/Subtitle Edit Box=Alt-3
+edit/color/primary	edit.cpp:389	1	hotkey/Subtitle Edit Box=Alt-1
+edit/color/secondary	edit.cpp:401	1	hotkey/Subtitle Edit Box=Alt-2
+edit/color/shadow	edit.cpp:425	1	hotkey/Subtitle Edit Box=Alt-4
+edit/find_replace	edit.cpp:541	1	menu_platform/main/edit | hotkey/Default=Ctrl-H | osx/hotkey/Default=Ctrl-Alt-F | osx/menu/main/edit
+edit/font	edit.cpp:485	1	
+edit/insert_original	edit.cpp:1254	1	
+edit/line/copy	edit.cpp:604	1	menu/grid_context | menu_platform/main/edit | hotkey/Default=Ctrl-C | osx/menu/main/edit
+edit/line/cut	edit.cpp:627	1	menu/grid_context | menu_platform/main/edit | hotkey/Default=Ctrl-X | osx/menu/main/edit
+edit/line/delete	edit.cpp:644	1	menu/grid_context | menu_platform/main/subtitle | hotkey/Default=Ctrl-Delete | osx/hotkey/Default=Ctrl-Backspace | osx/menu/main/subtitle
+edit/line/duplicate	edit.cpp:722	1	menu/grid_context | menu_platform/main/subtitle | osx/menu/main/subtitle
+edit/line/join/as_karaoke	edit.cpp:787	1	menu/grid_context | menu/main/subtitle/join lines
+edit/line/join/concatenate	edit.cpp:798	1	menu/grid_context | menu/main/subtitle/join lines
+edit/line/join/keep_first	edit.cpp:809	1	menu/grid_context | menu/main/subtitle/join lines
+edit/line/paste	edit.cpp:851	1	menu/grid_context | menu_platform/main/edit | hotkey/Default=Ctrl-V | osx/menu/main/edit
+edit/line/paste/over	edit.cpp:883	1	menu/grid_context | menu_platform/main/edit | hotkey/Default=Ctrl-Shift-V | osx/menu/main/edit
+edit/line/recombine	edit.cpp:967	1	menu/grid_context | menu_platform/main/subtitle | osx/menu/main/subtitle
+edit/line/split/after	edit.cpp:733	1	menu/grid_context | menu_platform/main/subtitle | hotkey/Default=Ctrl-Shift-D | osx/menu/main/subtitle
+edit/line/split/before	edit.cpp:745	1	menu/grid_context | menu_platform/main/subtitle | hotkey/Default=Ctrl-D | osx/menu/main/subtitle
+edit/line/split/by_karaoke	edit.cpp:1045	1	menu_platform/main/subtitle | osx/menu/main/subtitle
+edit/line/split/estimate	edit.cpp:1113	1	
+edit/line/split/preserve	edit.cpp:1129	1	
+edit/line/split/video	edit.cpp:1140	1	
+edit/redo	edit.cpp:1157	1	menu_platform/main/edit | hotkey/Default=Ctrl-Y | osx/hotkey/Default=Ctrl-Shift-Z | osx/menu/main/edit
+edit/revert	edit.cpp:1209	1	
+edit/style/bold	edit.cpp:437	1	
+edit/style/italic	edit.cpp:449	1	
+edit/style/strikeout	edit.cpp:473	1	
+edit/style/underline	edit.cpp:461	1	
+edit/undo	edit.cpp:1183	1	menu_platform/main/edit | hotkey/Default=Ctrl-Z | osx/menu/main/edit
+grid/line/next	grid.cpp:49	1	hotkey/Default=Ctrl-KP_2 | hotkey/Styling Assistant=PageDown
+grid/line/next/create	grid.cpp:60	1	hotkey/Subtitle Edit Box=Enter,KP_Enter
+grid/line/prev	grid.cpp:88	1	hotkey/Default=Ctrl-KP_8 | hotkey/Styling Assistant=PageUp
+grid/move/down	grid.cpp:363	1	hotkey/Default=Alt-Down
+grid/move/up	grid.cpp:346	1	hotkey/Default=Alt-Up
+grid/sort/actor	grid.cpp:99	1	menu/main/subtitle/sort lines
+grid/sort/actor/selected	grid.cpp:119	1	menu/main/subtitle/sort selected lines
+grid/sort/effect	grid.cpp:131	1	menu/main/subtitle/sort lines
+grid/sort/effect/selected	grid.cpp:143	1	menu/main/subtitle/sort selected lines
+grid/sort/end	grid.cpp:155	1	menu/main/subtitle/sort lines
+grid/sort/end/selected	grid.cpp:167	1	menu/main/subtitle/sort selected lines
+grid/sort/layer	grid.cpp:179	1	menu/main/subtitle/sort lines
+grid/sort/layer/selected	grid.cpp:191	1	menu/main/subtitle/sort selected lines
+grid/sort/start	grid.cpp:203	1	menu/main/subtitle/sort lines
+grid/sort/start/selected	grid.cpp:215	1	menu/main/subtitle/sort selected lines
+grid/sort/style	grid.cpp:227	1	menu/main/subtitle/sort lines
+grid/sort/style/selected	grid.cpp:239	1	menu/main/subtitle/sort selected lines
+grid/swap	grid.cpp:380	1	menu/grid_context | menu_platform/main/subtitle | osx/menu/main/subtitle
+grid/tag/cycle_hiding	grid.cpp:251	1	toolbar/main
+grid/tags/hide	grid.cpp:276	1	menu/main/view
+grid/tags/show	grid.cpp:292	1	menu/main/view
+grid/tags/simplify	grid.cpp:308	1	menu/main/view
+help/bugs	help.cpp:45	1	menu/main/help
+help/contents	help.cpp:66	1	menu/main/help | hotkey/Default=F1
+help/irc	help.cpp:78	1	menu/main/help
+help/video	help.cpp:90	1	toolbar/visual_tools
+help/website	help.cpp:102	1	menu/main/help
+keyframe/close	keyframe.cpp:47	1	menu/main/video
+keyframe/open	keyframe.cpp:64	1	menu/main/video
+keyframe/save	keyframe.cpp:87	1	menu/main/video
+recent/audio/	recent.cpp:50	1	
+recent/keyframes/	recent.cpp:61	1	
+recent/subtitle/	recent.cpp:72	1	
+recent/timecodes/	recent.cpp:88	1	
+recent/video/	recent.cpp:99	1	
+subtitle/attachment	subtitle.cpp:77	1	menu_platform/main/file | toolbar/main | osx/menu/main/file
+subtitle/close	subtitle.cpp:253	1	osx/hotkey/Default=Ctrl-W | osx/menu/main/file
+subtitle/find	subtitle.cpp:90	1	menu_platform/main/edit | hotkey/Default=Ctrl-F | osx/menu/main/edit
+subtitle/find/next	subtitle.cpp:103	1	menu_platform/main/edit | hotkey/Default=F3 | osx/hotkey/Default=Ctrl-G | osx/menu/main/edit
+subtitle/insert/after	subtitle.cpp:133	1	menu/grid_context | menu/main/subtitle/insert lines
+subtitle/insert/after/videotime	subtitle.cpp:167	1	menu/grid_context | menu/main/subtitle/insert lines
+subtitle/insert/before	subtitle.cpp:178	1	menu/grid_context | menu/main/subtitle/insert lines
+subtitle/insert/before/videotime	subtitle.cpp:209	1	menu/grid_context | menu/main/subtitle/insert lines
+subtitle/new	subtitle.cpp:236	1	menu_platform/main/file | toolbar/main | hotkey/Default=Ctrl-N | osx/menu/main/file
+subtitle/open	subtitle.cpp:265	1	menu_platform/main/file | toolbar/main | hotkey/Default=Ctrl-O | osx/menu/main/file
+subtitle/open/autosave	subtitle.cpp:281	1	menu_platform/main/file | osx/menu/main/file
+subtitle/open/charset	subtitle.cpp:295	1	menu_platform/main/file | osx/menu/main/file
+subtitle/open/video	subtitle.cpp:315	1	menu_platform/main/file | osx/menu/main/file
+subtitle/properties	subtitle.cpp:332	1	menu_platform/main/file | toolbar/main | osx/menu/main/file
+subtitle/save	subtitle.cpp:365	1	menu_platform/main/file | toolbar/main | hotkey/Default=Ctrl-S,F2 | osx/menu/main/file
+subtitle/save/as	subtitle.cpp:382	1	menu_platform/main/file | hotkey/Default=Ctrl-Shift-S | osx/menu/main/file
+subtitle/select/all	subtitle.cpp:394	1	menu_platform/main/subtitle | hotkey/Subtitle Grid=Ctrl-A | osx/menu/main/edit
+subtitle/select/visible	subtitle.cpp:407	1	toolbar/main
+subtitle/spellcheck	subtitle.cpp:439	1	menu_platform/main/subtitle | toolbar/main | osx/hotkey/Default=Ctrl-:,Ctrl-; | osx/menu/main/edit
+time/continuous/end	time.cpp:104	1	menu/grid_context | menu/main/timing/make times continuous
+time/continuous/start	time.cpp:115	1	menu/grid_context | menu/main/timing/make times continuous
+time/frame/current	time.cpp:126	1	menu/main/timing | toolbar/main | hotkey/Default=Ctrl-6
+time/lead/both	time.cpp:238	1	
+time/lead/in	time.cpp:251	1	toolbar/audio | hotkey/Audio=C
+time/lead/out	time.cpp:263	1	toolbar/audio | hotkey/Audio=V
+time/length/decrease	time.cpp:297	1	hotkey/Always=KP_7 | hotkey/Audio=KP_Subtract
+time/length/decrease/shift	time.cpp:308	1	hotkey/Audio=Shift-KP_Subtract
+time/length/increase	time.cpp:275	1	hotkey/Always=KP_9 | hotkey/Audio=KP_Add
+time/length/increase/shift	time.cpp:286	1	hotkey/Audio=Shift-KP_Add
+time/next	time.cpp:353	1	toolbar/audio | hotkey/Always=KP_2 | hotkey/Audio=Right,X
+time/prev	time.cpp:365	1	toolbar/audio | hotkey/Always=KP_0 | hotkey/Audio=Left,Z
+time/shift	time.cpp:151	1	menu/main/timing | toolbar/main | hotkey/Default=Ctrl-I
+time/snap/end_video	time.cpp:180	1	menu/main/timing | toolbar/main | hotkey/Default=Ctrl-4
+time/snap/scene	time.cpp:192	1	menu/main/timing | toolbar/main | hotkey/Default=Ctrl-5
+time/snap/start_video	time.cpp:341	1	menu/main/timing | toolbar/main | hotkey/Default=Ctrl-3
+time/start/decrease	time.cpp:330	1	hotkey/Always=KP_4
+time/start/increase	time.cpp:319	1	hotkey/Always=KP_6
+timecode/close	timecode.cpp:49	1	menu/main/video
+timecode/open	timecode.cpp:66	1	menu/main/video
+timecode/save	timecode.cpp:81	1	menu/main/video
+tool/ai/analysis_settings	tool.cpp:1800	1	menu/main/tools
+tool/ai/review	tool.cpp:1822	1	menu/main/tools
+tool/ai/timing	tool.cpp:1833	1	menu/main/tools
+tool/ai/translate	tool.cpp:1811	1	menu/main/tools
+tool/control_bridge	tool.cpp:1855	1	menu/main/tools
+tool/export	tool.cpp:1626	1	menu_platform/main/file | osx/menu/main/file
+tool/font_collector	tool.cpp:1639	1	menu_platform/main/file | toolbar/main | osx/menu/main/file
+tool/line/select	tool.cpp:1651	1	menu_platform/main/subtitle | osx/menu/main/subtitle
+tool/lyrics/lrc_ttml_editor	tool.cpp:1844	1	menu/main/tools
+tool/lyrics_scroll	tool.cpp:1612	1	menu/main/tools
+tool/resampleres	tool.cpp:1663	1	menu_platform/main/subtitle | toolbar/main | osx/menu/main/subtitle
+tool/style/assistant	tool.cpp:1678	1	menu_platform/main/subtitle | toolbar/main | osx/menu/main/subtitle
+tool/style/manager	tool.cpp:1720	1	menu_platform/main/subtitle | toolbar/main | osx/menu/main/subtitle
+tool/style/overlap_check	tool.cpp:1756	1	menu/main/tools
+tool/styling_assistant/commit	tool.cpp:1698	1	hotkey/Styling Assistant=Enter,KP_Enter
+tool/styling_assistant/preview	tool.cpp:1709	1	hotkey/Styling Assistant=F8
+tool/text/chinese_convert	tool.cpp:1778	1	menu/main/tools
+tool/text/cleanup	tool.cpp:1767	1	menu/main/tools
+tool/text/furigana	tool.cpp:1866	1	menu/main/tools
+tool/text/pair_check	tool.cpp:1789	1	menu/main/tools
+tool/time/fix_common_errors	tool.cpp:1877	1	menu/main/tools | toolbar/main
+tool/time/kanji	tool.cpp:1732	1	menu/main/timing | toolbar/main
+tool/time/postprocess	tool.cpp:1889	1	menu/main/timing | toolbar/main
+tool/time/stitch	tool.cpp:1744	1	menu/main/tools
+tool/translation_assistant	tool.cpp:1901	1	menu_platform/main/subtitle | toolbar/main | osx/menu/main/subtitle
+tool/translation_assistant/commit	tool.cpp:1927	1	hotkey/Translation Assistant=Enter,KP_Enter
+tool/translation_assistant/insert_original	tool.cpp:1971	1	hotkey/Translation Assistant=Insert
+tool/translation_assistant/next	tool.cpp:1949	1	hotkey/Translation Assistant=PageDown
+tool/translation_assistant/prev	tool.cpp:1960	1	hotkey/Translation Assistant=PageUp
+tool/translation_assistant/preview	tool.cpp:1938	1	hotkey/Translation Assistant=F8
+video/aspect/cinematic	video.cpp:83	1	menu/main/video/override ar
+video/aspect/custom	video.cpp:101	1	menu/main/video/override ar
+video/aspect/default	video.cpp:144	1	menu/main/video/override ar
+video/aspect/full	video.cpp:162	1	menu/main/video/override ar
+video/aspect/wide	video.cpp:180	1	menu/main/video/override ar
+video/close	video.cpp:198	1	menu/main/video
+video/copy_coordinates	video.cpp:210	1	menu/video_context
+video/detach	video.cpp:240	1	menu/main/video
+video/details	video.cpp:260	1	menu/main/video
+video/focus_seek	video.cpp:273	1	hotkey/Default=Ctrl-Space
+video/frame/copy	video.cpp:300	1	menu/video_context
+video/frame/copy/raw	video.cpp:311	1	menu/video_context
+video/frame/copy/subs	video.cpp:322	1	menu/video_context
+video/frame/next	video.cpp:333	1	hotkey/Default=Ctrl-KP_6 | hotkey/Subtitle Grid=Right | hotkey/Video=Right
+video/frame/next/boundary	video.cpp:344	1	hotkey/Subtitle Grid=Ctrl-Right | hotkey/Video=Ctrl-Right
+video/frame/next/keyframe	video.cpp:373	1	hotkey/Subtitle Grid=Shift-Right | hotkey/Video=Shift-Right
+video/frame/next/large	video.cpp:387	1	hotkey/Subtitle Grid=Alt-Right | hotkey/Video=Alt-Right
+video/frame/prev	video.cpp:400	1	hotkey/Default=Ctrl-KP_4 | hotkey/Subtitle Grid=Left | hotkey/Video=Left
+video/frame/prev/boundary	video.cpp:411	1	hotkey/Subtitle Grid=Ctrl-Left | hotkey/Video=Ctrl-Left
+video/frame/prev/keyframe	video.cpp:440	1	hotkey/Subtitle Grid=Shift-Left | hotkey/Video=Shift-Left
+video/frame/prev/large	video.cpp:462	1	hotkey/Subtitle Grid=Alt-Left | hotkey/Video=Alt-Left
+video/frame/save	video.cpp:513	1	menu/video_context
+video/frame/save/raw	video.cpp:524	1	menu/video_context
+video/frame/save/subs	video.cpp:535	1	menu/video_context
+video/jump	video.cpp:546	1	menu/main/video | toolbar/main | hotkey/Default=Ctrl-G | osx/hotkey/Default=Ctrl-J
+video/jump/end	video.cpp:560	1	menu/main/video | toolbar/main | hotkey/Default=Ctrl-2
+video/jump/start	video.cpp:573	1	menu/main/video | toolbar/main | hotkey/Default=Ctrl-1
+video/open	video.cpp:586	1	menu/main/video
+video/open/dummy	video.cpp:603	1	menu/main/video
+video/opt/autoscroll	video.cpp:617	1	toolbar/video
+video/play	video.cpp:634	1	toolbar/video | hotkey/Default=Ctrl-P
+video/play/line	video.cpp:646	1	toolbar/video | hotkey/Styling Assistant=Home | hotkey/Translation Assistant=Home
+video/reset_pan	video.cpp:675	1	menu/main/video | menu/video_context
+video/show_overscan	video.cpp:658	1	menu/main/video
+video/stop	video.cpp:705	1	toolbar/video
+video/subtitles_provider/cycle	video.cpp:221	1	
+video/tool/clip	vis_tool.cpp:111	1	toolbar/visual_tools | hotkey/Video=H
+video/tool/cross	vis_tool.cpp:71	1	toolbar/visual_tools | hotkey/Video=A
+video/tool/drag	vis_tool.cpp:79	1	toolbar/visual_tools | hotkey/Video=S
+video/tool/rotate/xy	vis_tool.cpp:95	1	toolbar/visual_tools | hotkey/Video=F
+video/tool/rotate/z	vis_tool.cpp:87	1	toolbar/visual_tools | hotkey/Video=D
+video/tool/scale	vis_tool.cpp:103	1	toolbar/visual_tools | hotkey/Video=G
+video/tool/vclip/bicubic	vis_tool.cpp:144	1	
+video/tool/vclip/convert	vis_tool.cpp:151	1	
+video/tool/vclip/drag	vis_tool.cpp:129	1	
+video/tool/vclip/freehand	vis_tool.cpp:172	1	
+video/tool/vclip/freehand_smooth	vis_tool.cpp:179	1	
+video/tool/vclip/insert	vis_tool.cpp:158	1	
+video/tool/vclip/line	vis_tool.cpp:137	1	
+video/tool/vclip/remove	vis_tool.cpp:165	1	
+video/tool/vector_clip	vis_tool.cpp:119	1	toolbar/visual_tools | hotkey/Video=J
+video/zoom/100	video.cpp:687	1	menu/main/video/set zoom
+video/zoom/200	video.cpp:718	1	menu/main/video/set zoom
+video/zoom/50	video.cpp:736	1	menu/main/video/set zoom
+video/zoom/in	video.cpp:753	1	toolbar/main | hotkey/Default=Ctrl-KP_Add
+video/zoom/out	video.cpp:765	1	toolbar/main | hotkey/Default=Ctrl-KP_Subtract
