@@ -129,7 +129,7 @@ fn opt_string(opts: &mut Options, key: &str, default: &str, ui: &mut Ui, label: 
     let mut val = opts.get_string(key).unwrap_or(default).to_string();
     ui.horizontal(|ui| {
         ui.label(tr(label));
-        if ui.text_edit_singleline(&mut val).changed() {
+        if ui.add(egui::TextEdit::singleline(&mut val).desired_width(ui.available_width()-12.0)).changed() {
             opts.insert(key, OptionValue::String(val));
         }
     });
@@ -183,6 +183,8 @@ pub fn apply_preferences(ctx: &mut AppContext, state: &PreferencesState) {
 
     let speed_pct = ctx.options.get_int("Audio/Playback Speed").unwrap_or(100);
     ctx.audio.set_playback_speed(speed_pct as f64 / 100.0);
+    ctx.video.set_playback_speed(speed_pct as f64 / 100.0);
+    ctx.mru.apply_option_limits(&ctx.options);
 
     let overflow_cfg = aegisub_render::OverflowConfig {
         enabled: ctx
@@ -396,6 +398,13 @@ fn show_pref_page(ui: &mut Ui, state: &mut PreferencesState, registry: &CommandR
                 ui,
                 "Enable Subtitle Overflow Highlighting",
             );
+            let mut mode = opts.get_int("Subtitle/Overflow Highlight/Mode").unwrap_or_default();
+            ui.horizontal_wrapped(|ui| {
+                ui.label(tr("Overflow detection"));
+                ui.selectable_value(&mut mode,0,tr("Rendered width"));
+                ui.selectable_value(&mut mode,1,tr("Character count"));
+            });
+            opts.insert("Subtitle/Overflow Highlight/Mode",OptionValue::Int(mode));
             opt_int(
                 opts,
                 "Subtitle/Overflow Highlight/Character Limit",

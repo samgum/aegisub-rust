@@ -47,7 +47,7 @@ pub(crate) struct Suite {
 impl Suite {
     pub(crate) fn new(cc: &eframe::CreationContext<'_>, out: PathBuf) -> Self {
         std::fs::create_dir_all(&out).expect("create screenshot directory");
-        let mut app = AegisubApp::new(cc, None);
+        let mut app = AegisubApp::create(cc, None, false);
         let state = &mut app.state;
         let mut file = aegisub_ass::AssFile::new();
         AssSubtitleFormat::default()
@@ -74,6 +74,7 @@ impl Suite {
         state.execute_command("audio/karaoke");
         state.execute_command("video/tool/drag");
         state.ctx.video_overscan = true;
+        state.ctx.set_bool_option("App/Call Tips",true);
         state.ctx.edit_cursor_pos = 8;
         state.ctx.set_status("");
         state.dialogs.sgmy.lrc_text =

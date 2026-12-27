@@ -573,15 +573,21 @@ pub fn show_edit_box(
     // Syntax-highlighted SubsTextEditCtrl
     let karaoke_templater = effect.to_ascii_lowercase().starts_with("template")
         || effect.to_ascii_lowercase().starts_with("code");
-    let font_size = if touch_friendly { 17.0 } else { 16.0 };
+    let points = ctx.options.get_int("Subtitle/Edit Box/Font Size").unwrap_or(10).clamp(6,72);
+    let font_size = (points as f32 * 96.0 / 72.0).max(if touch_friendly {17.0} else {14.0});
+    let highlight = ctx.options.get_bool("Subtitle/Highlight/Syntax").unwrap_or(true);
 
     let mut layouter = |ui: &Ui, string: &str, wrap_width: f32| {
-        let job = build_syntax_layout_job(string, karaoke_templater, dark_mode, font_size, wrap_width);
+        let job = if highlight {
+            build_syntax_layout_job(string, karaoke_templater, dark_mode, font_size, wrap_width)
+        } else {
+            LayoutJob::simple(string.to_owned(), FontId::monospace(font_size), ui.visuals().text_color(),wrap_width)
+        };
         ui.fonts(|f| f.layout_job(job))
     };
 
     let output = egui::TextEdit::multiline(&mut text)
-        .id_salt("subs_text_edit_ctrl")
+        .id(egui::Id::new("subs_text_edit_ctrl"))
         .desired_width(f32::INFINITY)
         .desired_rows(if touch_friendly { 6 } else { 3 })
         .min_size(egui::vec2(60.0, (ui.available_height()-28.0).clamp(58.0, if touch_friendly { 185.0 } else { 310.0 })))
@@ -608,7 +614,7 @@ pub fn show_edit_box(
 
     // Live ASS Tag Calltip & Overflow Warning bar
     let tokens = tokenize_dialogue_body(&text, karaoke_templater);
-    let calltip = get_calltip(&tokens, &text, ctx.edit_cursor_pos);
+    let calltip = if ctx.options.get_bool("App/Call Tips").unwrap_or(false) { get_calltip(&tokens, &text, ctx.edit_cursor_pos) } else { None };
     let resolution = ctx.video.async_provider()
         .map(|video| (video.provider().width(), video.provider().height()))
         .unwrap_or_default();

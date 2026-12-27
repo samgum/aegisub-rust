@@ -1,7 +1,7 @@
 //! Wire-compatible real-time E2EE collaboration engine for `aegisub-rust`.
 //!
-//! 100% interoperable with upstream `samgum/Aegisub` (SGMY Fork v3.5.1) across
-//! Windows, macOS, Linux, and Android:
+//! Targets the SGMY v3.5.1 collaboration protocol. See tests/interop.sh for
+//! the executable C++/Rust data exchange and docs/audit-collab.md for its scope.
 //! - [`crypto`]: SHA-256, HMAC-SHA256, HKDF-SHA256, AES-256-GCM, Base64Url, zero-knowledge invite wrap
 //! - [`permissions`]: 11-bit permission mask, 7 role presets, room policy, mandatory line lock checks
 //! - [`protocol`]: 16-byte big-endian binary frames, zlib with 32 MiB cap, E2EE envelopes, 8192-entry nonce anti-replay, URL target parser, Unicode nickname validator

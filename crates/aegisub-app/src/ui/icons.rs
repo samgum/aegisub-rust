@@ -280,7 +280,10 @@ impl IconCache {
             let img = Image::new(SizedTexture::new(tex.id(), Vec2::new(16.0_f32, 16.0_f32)));
             ui.add_enabled(
                 enabled,
-                egui::Button::image(img).frame(active).selected(active).min_size(min_size),
+                egui::Button::image(img)
+                    .frame(active)
+                    .selected(active)
+                    .min_size(min_size),
             )
         } else if active {
             ui.add_enabled(
@@ -314,4 +317,29 @@ fn all_toolbar_commands_have_artwork() {
             assert_eq!(img.size, [size as usize; 2]);
         }
     }
+}
+
+pub(crate) fn menu_image(ui: &Ui, key: &str) -> Option<Image<'static>> {
+    let (key, bytes) = lookup_embedded_icon(key)?;
+    let id = egui::Id::new(("menu-icon", key, ui.ctx().pixels_per_point().to_bits()));
+    let texture = if let Some(t) = ui.ctx().data(|d| d.get_temp::<TextureHandle>(id)) {
+        t
+    } else {
+        let data = if ui.ctx().pixels_per_point() > 1.0 {
+            high_resolution(key, 32)?
+        } else {
+            bytes
+        };
+        let t = ui.ctx().load_texture(
+            key,
+            decode_png_to_color_image(data).ok()?,
+            TextureOptions::LINEAR,
+        );
+        ui.ctx().data_mut(|d| d.insert_temp(id, t.clone()));
+        t
+    };
+    Some(Image::new(SizedTexture::new(
+        texture.id(),
+        Vec2::splat(16.0),
+    )))
 }

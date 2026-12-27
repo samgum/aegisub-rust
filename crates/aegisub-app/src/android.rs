@@ -152,7 +152,7 @@ impl Platform {
         }
     }
 
-    fn busy(&self) -> bool {
+    pub(crate) fn busy(&self) -> bool {
         self.picker.is_some() || self.writing.is_some() || self.charset_file.is_some()
     }
 
@@ -330,6 +330,9 @@ impl Platform {
                         DialogRequest::OpenAudio => {
                             audio_loader.start(ctx, path, false);
                             Ok(MobileTab::Audio)
+                        }
+                        DialogRequest::OpenSubtitles if picker.pick_explicit_track(&path) => {
+                            continue
                         }
                         DialogRequest::OpenSubtitles => ctx
                             .load_subtitles(&path, None)

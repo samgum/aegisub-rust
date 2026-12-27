@@ -16,7 +16,8 @@
 
 ## 验证范围
 
-- [CI 52185721676 的 Android 任务](https://github.com/samgum/aegisub-rust/actions/runs/52185721676/job/161373424848) 编译了 `83f70fb` 的 Rust 和 Kotlin，并完成 ARM64 测试签名、APK 校验和上传。此证据仅覆盖该次提交。
+- [CI 52187021887 的 Android 任务](https://github.com/samgum/aegisub-rust/actions/runs/52187021887/job/161377668804) 编译了 `87bb8b2` 的 Rust 和 Kotlin，并完成 ARM64 测试签名、APK 校验和上传。[同批 Linux 测试](https://github.com/samgum/aegisub-rust/actions/runs/52187021887/job/161377668491) 通过了 SAF 快照和写回确认、共享播放器、磁盘缓存清理及 MP4/AAC 自动打开测试。
+- [首轮 API 35 模拟器](https://github.com/samgum/aegisub-rust/actions/runs/52185721655) 成功通过系统选择器打开了包含简体、繁体和假名的字幕。截图暴露了系统栏与界面重叠，测试输入法在聚焦前触发，后续保存与播放步骤未执行。已调整系统边距并将输入法切换延后至真实点击获得焦点。
 - `android-smoke.yml` 在手动触发时构建独立 x86_64 验收 APK。临时模拟器上的系统文件选择器读取 ASS，脚本点按真实编辑框，专用测试输入法先发拼音组合文本再提交中文。脚本从原始文件重新读取修改，然后验证 AudioTrack 播放头和系统 MP4 解码帧。仅上传 `android-emulator-evidence`，测试输入法及自动指令均不进入普通 APK。
 - 桌面测试覆盖保存确认、保存期间继续编辑、协作副本、失败路径、MKV 自动提示、共享 pull 播放器和磁盘缓存取消清理。Linux 测试用 FFmpeg 临时生成 MP4/AAC 并验证自动载入音频。各次运行以对应 Actions 的步骤、截图和产物为准。
 

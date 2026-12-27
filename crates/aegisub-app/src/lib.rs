@@ -7,9 +7,13 @@ mod android;
 #[cfg(any(test, all(feature = "android", target_os = "android")))]
 mod android_document;
 mod media_audio;
+mod profile;
+mod shortcuts;
 mod fonts;
 #[cfg(feature = "desktop")]
 mod screenshots;
+#[cfg(feature="desktop")]
+mod playback_check;
 pub mod app;
 pub mod async_jobs;
 pub mod bridge;
@@ -57,6 +61,11 @@ pub fn run_screenshot_suite(dir: PathBuf) -> eframe::Result {
 }
 
 #[cfg(feature = "desktop")]
+pub fn run_playback_check(file: PathBuf, report:PathBuf)->eframe::Result {
+    run_window(Some(file),Some(report))
+}
+
+#[cfg(feature="desktop")]
 fn run_window(initial_file: Option<PathBuf>, suite: Option<PathBuf>) -> eframe::Result {
     let icon = eframe::icon_data::from_png_bytes(include_bytes!("../../../assets/icons/aegisub.png"))
         .expect("embedded application icon");
@@ -75,7 +84,9 @@ fn run_window(initial_file: Option<PathBuf>, suite: Option<PathBuf>) -> eframe::
         if capture { "Aegisub-Rust Visual QA" } else { "Aegisub-Rust" },
         options,
         Box::new(move |cc| {
-            if let Some(dir) = suite {
+            if let (Some(file),Some(out)) = (&initial_file,&suite) {
+                Ok(Box::new(playback_check::Check::new(cc,file.clone(),out.clone())))
+            } else if let Some(dir) = suite {
                 Ok(Box::new(screenshots::Suite::new(cc, dir)))
             } else {
                 Ok(Box::new(AegisubApp::new(cc, initial_file)))
@@ -599,6 +610,11 @@ mod tests {
             .dialogs
             .mkv_picker
             .probe_video_path(&mkv_path, &state.ctx));
+        // The explicit command is independent of the automatic prompt policy.
+        state.ctx.video_path = Some(mkv_path.clone());
+        state.execute_command("subtitle/open/video");
+        assert!(state.dialogs.mkv_picker.open);
+        assert_eq!(state.ctx.subs.file().events[0].text, "Track Two SRT Line");
 
         let _ = std::fs::remove_file(&mkv_path);
     }

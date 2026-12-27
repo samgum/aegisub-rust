@@ -26,6 +26,8 @@
 
 Linux 在打包后调用 [校验脚本](../crates/aegisub-automation/tests/community.sh) 和 [兼容性例程](../crates/aegisub-automation/examples/community_compat.rs)。逐行检查了 [unanimated iBus 固定版本](https://github.com/unanimated/luaegisub/blob/ade40a212b0aef2689f0504654e47c310173ad89/ua.iBus.lua) 与 [Daiz CPS Calculator 固定版本](https://github.com/Daiz/AegisubMacros/blob/2a7b04da204533e9011d7102d1721dacb5760d4f/cpscalc.lua)。运行前校验 SHA-256，源码不进入发行包。网络不可用时输出警告并跳过该项。判断是否实际通过，应核对日志中两条脚本的结果。iBus 走无 DependencyControl 的注册分支。CPS Calculator 仅检验该脚本自己的 ASCII 计数规则和效果栏写回。
 
+[Linux b0f744d 运行记录](https://github.com/samgum/aegisub-rust/actions/runs/52186440132/job/161375782131) 确认两份脚本的校验与实际运行均已完成。四种格式切换都分别开关了一次，CPS 计算、超限警告、效果栏清理及撤销标签均通过。该次另通过过滤器顺序、传参、重开恢复和本地重载移除测试。
+
 本组用例不覆盖任意社区模块、完整 MoonScript 语法、LuaJIT FFI 和 DependencyControl。脚本具有本机代码执行能力，仅加载可信来源。运行时宏的交互式弹窗、文件读写选择器与导出配置函数属于不同路径，需分别验证。
 
 ## 运行中交互

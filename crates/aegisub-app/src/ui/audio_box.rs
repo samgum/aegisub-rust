@@ -191,7 +191,8 @@ pub fn show_audio_box(
     let total_px = ((total_dur_ms as f64) / pixel_ms).ceil() as i32;
 
     // Handle pending scroll requests from AppContext commands (go_to / scroll)
-    let avail_w_est = (ui.available_width() - 90.0).max(200.0);
+    let avail_w_est = (ui.available_width() - if touch_friendly { 138.0 } else { 80.0 }).max(120.0);
+    let max_scroll = total_px.saturating_sub(avail_w_est.round() as i32).max(0);
     if let Some(target) = ctx.audio_scroll_request.take() {
         let primary = ctx.active_audio_primary_range();
         let target_ms = match target {
@@ -200,16 +201,17 @@ pub fn show_audio_box(
             AudioScrollTarget::Center => (primary.begin() + primary.end()) / 2,
         };
         let target_px = (target_ms as f64 / pixel_ms).round() as i32;
-        state.scroll_px = (target_px - (avail_w_est * 0.5) as i32).clamp(0, total_px.max(0));
+        state.scroll_px = (target_px - (avail_w_est * 0.5) as i32).clamp(0, max_scroll);
         ctx.audio_scroll_offset_px = state.scroll_px;
-    } else if ctx.audio_scroll_offset_px != state.scroll_px {
-        state.scroll_px = ctx.audio_scroll_offset_px.clamp(0, total_px.max(0));
+    } else {
+        state.scroll_px = ctx.audio_scroll_offset_px.clamp(0, max_scroll);
+        ctx.audio_scroll_offset_px = state.scroll_px;
     }
 
     // Main Audio Display Canvas + Right-Side Sliders
     let canvas_height: f32 = if touch_friendly { 190.0 } else { (ui.available_height()*0.35).clamp(116.0,205.0) };
     ui.horizontal(|ui| {
-        let canvas_w = (ui.available_width() - if touch_friendly {110.0} else {80.0}).max(120.0);
+        let canvas_w = avail_w_est;
         let tile_w = (canvas_w.round() as usize).clamp(64, 2048);
         let tile_h = (canvas_height.round() as usize).clamp(48, 512);
 
@@ -381,7 +383,11 @@ pub fn show_audio_box(
                 let x0 = ms_to_x(lbl.range.begin()).max(rect.left());
                 let x1 = ms_to_x(lbl.range.end()).min(rect.right());
                 if x1 > x0 + 8.0 {
-                    painter.text(
+                    let bounds = Rect::from_min_max(
+                        Pos2::new(x0, rect.bottom() - 30.0),
+                        Pos2::new(x1, rect.bottom()),
+                    );
+                    painter.with_clip_rect(bounds).text(
                         Pos2::new((x0 + x1) * 0.5, rect.bottom() - 16.0),
                         egui::Align2::CENTER_CENTER,
                         &lbl.text,
@@ -416,7 +422,7 @@ pub fn show_audio_box(
                 } else {
                     -scroll_delta.y
                 };
-                state.scroll_px = (state.scroll_px + delta_px.round() as i32).clamp(0, total_px.max(0));
+                state.scroll_px = (state.scroll_px + delta_px.round() as i32).clamp(0, max_scroll);
                 ctx.audio_scroll_offset_px = state.scroll_px;
             }
         }
@@ -504,10 +510,18 @@ pub fn show_audio_box(
 
         // The three vertical controls follow the stock AudioBox order.
         ui.vertical(|ui| {
-            ui.set_width(if touch_friendly { 102.0 } else { 74.0 });
-            ui.spacing_mut().slider_width = canvas_height - if touch_friendly {46.0} else {25.0};
+            ui.set_width(if touch_friendly { 132.0 } else { 74.0 });
+            ui.spacing_mut().slider_width = canvas_height - if touch_friendly {68.0} else {25.0};
+            if touch_friendly {
+                ui.horizontal(|ui| {
+                    for caption in ["Horiz.", "Vert.", "Vol."] {
+                        ui.add_sized(Vec2::new(40.0, 18.0),
+                            egui::Label::new(RichText::new(tr(caption)).small()).truncate());
+                    }
+                });
+            }
             ui.horizontal(|ui| {
-                ui.spacing_mut().interact_size.y = if touch_friendly {31.0} else {21.0};
+                ui.spacing_mut().interact_size.y = if touch_friendly {40.0} else {21.0};
                 if ui.add(egui::Slider::new(&mut state.horiz_zoom, MIN_ZOOM_LEVEL..=MAX_ZOOM_LEVEL).vertical().show_value(false))
                     .on_hover_text(tr("H-Zoom")).changed() { state.invalidate(); }
                 if ui.add(egui::Slider::new(&mut state.vert_zoom, 0.2..=6.0).vertical().logarithmic(true).show_value(false))
@@ -536,12 +550,12 @@ pub fn show_audio_box(
 
     // Horizontal timeline scrollbar
     ui.horizontal_wrapped(|ui| {
-        let max_scroll = total_px.max(1);
         ui.label(RichText::new(tr("Scroll:")).small());
         let mut s_val = state.scroll_px;
         if ui
-            .add(
-                egui::Slider::new(&mut s_val, 0..=max_scroll)
+            .add_enabled(
+                max_scroll > 0,
+                egui::Slider::new(&mut s_val, 0..=max_scroll.max(1))
                     .show_value(false),
             )
             .changed()
@@ -705,6 +719,10 @@ pub fn show_audio_box(
         ui.separator();
         ui.horizontal_wrapped(|ui| {
             ui.label(RichText::new(tr("Karaoke:")).strong().small());
+            let action = |key: &str| {
+                let button = egui::Button::new(tr(key));
+                if touch_friendly { button.min_size(Vec2::splat(40.0)) } else { button.small() }
+            };
             let cur_tag = ctx.audio_karaoke_timing.tag_type().to_string();
             for tag in ["\\k", "\\kf", "\\ko"] {
                 if ui.selectable_label(cur_tag == tag, tag).clicked() {
@@ -746,7 +764,7 @@ pub fn show_audio_box(
                 ui.add(egui::DragValue::new(&mut state.split_char_idx).range(1..=characters - 1))
                     .on_hover_text(tr("Split after character"));
             }
-            if ui.add_enabled(characters > 1, egui::Button::new(tr("Split")).small()).clicked() {
+            if ui.add_enabled(characters > 1, action("Split")).clicked() {
                 if let Some((offset, _)) = selected.and_then(|s| s.text.char_indices().nth(state.split_char_idx)) {
                     ctx.audio_karaoke_timing.split_syllable(cur_syl, offset);
                     ctx.audio.set_primary_range(ctx.active_audio_primary_range());
@@ -754,7 +772,7 @@ pub fn show_audio_box(
                 }
             }
             if ui
-                .add_enabled(cur_syl > 0, egui::Button::new(tr("Join Prev")).small())
+                .add_enabled(cur_syl > 0, action("Join Prev"))
                 .clicked()
             {
                 ctx.audio_karaoke_timing.join_syllable(cur_syl);
@@ -762,11 +780,11 @@ pub fn show_audio_box(
                 state.invalidate();
             }
             let pending = ctx.audio_karaoke_timing.has_pending_changes();
-            if ui.add_enabled(pending, egui::Button::new(tr("Apply Karaoke")).small()).clicked() {
+            if ui.add_enabled(pending, action("Apply Karaoke")).clicked() {
                 ctx.commit_audio_timing();
                 state.invalidate();
             }
-            if ui.add_enabled(pending, egui::Button::new(tr("Cancel")).small()).clicked() {
+            if ui.add_enabled(pending, action("Cancel")).clicked() {
                 ctx.sync_audio_timing_from_selection();
                 ctx.sync_audio_keyframes_and_video_pos();
                 state.invalidate();

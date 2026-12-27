@@ -18,7 +18,7 @@ required-features = ["desktop"]
 
 [features]
 default = ["desktop"]
-desktop = ["dep:rfd"]
+desktop = ["dep:rfd", "dep:arboard"]
 android-smoke = ["android"]
 android = ["dep:winit", "eframe/android-game-activity"]
 
@@ -40,6 +40,7 @@ ab_glyph.workspace = true
 regex.workspace = true
 egui.workspace = true
 eframe.workspace = true
+arboard = { version = "3.4", optional = true }
 rfd = { workspace = true, optional = true }
 winit = { version = "0.30", default-features = false, features = ["android-game-activity"], optional = true }
 

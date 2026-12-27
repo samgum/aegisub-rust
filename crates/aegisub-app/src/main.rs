@@ -15,6 +15,13 @@ fn main() -> eframe::Result {
         };
         return aegisub_app::run_screenshot_suite(dir.into());
     }
+    if first.as_deref() == Some(std::ffi::OsStr::new("--playback-check")) {
+        let (Some(file), Some(report)) = (args.next(), args.next()) else {
+            eprintln!("Usage: aegisub-rust --playback-check <6s-24fps-fixture> <report.json>");
+            std::process::exit(2);
+        };
+        return aegisub_app::run_playback_check(file.into(), report.into());
+    }
     let initial_file = first.map(PathBuf::from);
     aegisub_app::run_desktop(initial_file)
 }

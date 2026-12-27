@@ -41,6 +41,9 @@ use crate::ui::preferences::{show_preferences_window, PreferencesState};
 use crate::ui::video_box::{show_video_box, VideoBoxState};
 use crate::ui::{native_open_file, native_save_file, strip_mnemonic};
 
+#[path = "document_guard.rs"]
+mod document_guard;
+
 /// Touch-friendly bottom/top tabs used on Android and narrow screens (`width < 860.0`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
 pub enum MobileTab {
@@ -140,6 +143,13 @@ impl MkvTrackPickerState {
     ///
     /// Returns `true` if tracks were found and the selector dialog was opened.
     pub fn probe_video_path(&mut self, path: &Path, ctx: &AppContext) -> bool {
+        ctx.options.get_bool("Video/Open Subtitles").unwrap_or(true)
+            && self.pick_explicit_track(path)
+    }
+
+    /// Explicit Open Subtitles remains available even if automatic prompting
+    /// is disabled. Closing the picker leaves the current document unchanged.
+    pub(crate) fn pick_explicit_track(&mut self, path: &Path) -> bool {
         let is_mkv = path
             .extension()
             .and_then(|e| e.to_str())
@@ -149,9 +159,6 @@ impl MkvTrackPickerState {
                     || e.eq_ignore_ascii_case("mks")
             });
         if !is_mkv {
-            return false;
-        }
-        if !ctx.options.get_bool("Video/Open Subtitles").unwrap_or(true) {
             return false;
         }
         match list_mkv_subtitle_tracks(path) {
@@ -208,6 +215,8 @@ pub struct DialogState {
     pub preferences: PreferencesState,
     pub file_modal: FilePathModalState,
     pub mkv_picker: MkvTrackPickerState,
+    #[cfg(feature = "desktop")]
+    clipboard: Option<arboard::Clipboard>,
 }
 
 impl DialogState {
@@ -238,6 +247,9 @@ impl DialogState {
                         "Subtitles",
                         &["ass", "ssa", "srt", "lrc", "ttml", "dfxp", "mkv", "sub", "ttxt", "txt"],
                     ) {
+                        if self.mkv_picker.pick_explicit_track(&p) {
+                            return;
+                        }
                         if let Err(e) = ctx.load_subtitles(&p, None) {
                             ctx.set_status(format!("Failed to open subtitles: {e}"));
                         }
@@ -408,6 +420,13 @@ impl DialogState {
                 self.open_file_modal(FilePathModalKind::OpenTimecodes, "Open Timecodes", "");
             }
             DialogRequest::SaveTimecodes => {
+                #[cfg(feature = "desktop")]
+                if use_native_pickers {
+                    if let Some(path) = native_save_file(&tr("Save Timecodes"), "timecodes.txt", "Timecodes", &["txt"]) {
+                        save_timecodes(ctx, &path);
+                    }
+                    return;
+                }
                 self.open_file_modal(
                     FilePathModalKind::SaveTimecodes,
                     "Save Timecodes",
@@ -487,13 +506,45 @@ impl DialogState {
                     ec.send_viewport_cmd(egui::ViewportCommand::Maximized(ctx.window_maximized));
                 }
             }
-            DialogRequest::NewWindow
-            | DialogRequest::DetachedVideoToggle
-            | DialogRequest::BringAllToFront
-            | DialogRequest::HideApp
-            | DialogRequest::HideOthers
-            | DialogRequest::ShowAllApps
-            | DialogRequest::FocusVideoSeek => {}
+            DialogRequest::NewWindow => {
+                #[cfg(feature = "desktop")]
+                if egui_ctx.is_some() {
+                    if let Err(e) = std::env::current_exe().and_then(|p| std::process::Command::new(p).spawn()) {
+                        ctx.set_status(format!("{} {e}", tr("Could not open a new window")));
+                    }
+                }
+            }
+            DialogRequest::DetachedVideoToggle => {
+                if let Some(ec) = egui_ctx { ec.request_repaint(); }
+            }
+            DialogRequest::FocusVideoSeek => {
+                if let Some(ec) = egui_ctx {
+                    ec.data_mut(|d| d.insert_temp(egui::Id::new("active-hotkeys"),"Video"));
+                    ec.memory_mut(|m| m.request_focus(egui::Id::new("video-seek")));
+                }
+            }
+            DialogRequest::BringAllToFront => {
+                if let Some(ec) = egui_ctx {
+                    if ctx.video_detached {
+                        ec.send_viewport_cmd_to(egui::ViewportId::from_hash_of("aegisub_detached_video"),egui::ViewportCommand::Focus);
+                    }
+                    ec.send_viewport_cmd(egui::ViewportCommand::Focus);
+                }
+            }
+            DialogRequest::HideApp => {
+                if let Some(ec) = egui_ctx { ec.send_viewport_cmd(egui::ViewportCommand::Minimized(true)); }
+            }
+            DialogRequest::HideOthers | DialogRequest::ShowAllApps => {
+                #[cfg(target_os = "macos")]
+                if egui_ctx.is_some() {
+                    let script = if matches!(req, DialogRequest::HideOthers) {
+                        format!("tell application \"System Events\" to set visible of (every application process whose background only is false and unix id is not {}) to false", std::process::id())
+                    } else {
+                        "tell application \"System Events\" to set visible of (every application process whose background only is false) to true".to_owned()
+                    };
+                    if let Err(e) = std::process::Command::new("osascript").args(["-e",&script]).spawn() { ctx.set_status(e.to_string()); }
+                }
+            }
             DialogRequest::SaveFrameSnapshot { raw, subs_only } => {
                 if use_native_pickers {
                     if let Some(p) = native_save_file(
@@ -515,9 +566,24 @@ impl DialogState {
                 );
             }
             DialogRequest::CopyFrameToClipboard { raw, subs_only } => {
-                let tmp = std::env::temp_dir().join("aegisub_snapshot.png");
-                save_video_snapshot(ctx, &tmp, raw, subs_only);
-                ctx.set_status(format!("Snapshot captured to {}", tmp.display()));
+                #[cfg(feature = "desktop")]
+                if egui_ctx.is_some() {
+                    let result = snapshot_frame(ctx, raw, subs_only).map_err(|e| e.to_string()).and_then(|frame| {
+                        let image = arboard::ImageData {
+                            width: frame.width as usize,
+                            height: frame.height as usize,
+                            bytes: frame.to_rgba().into(),
+                        };
+                        let clipboard = match self.clipboard.as_mut() {
+                            Some(c) => c,
+                            None => self.clipboard.insert(arboard::Clipboard::new().map_err(|e| e.to_string())?),
+                        };
+                        clipboard.set_image(image).map_err(|e| e.to_string())
+                    });
+                    ctx.set_status(result.map_or_else(|e| e, |_| tr("Frame copied")));
+                }
+                #[cfg(not(feature = "desktop"))]
+                { let _ = (raw,subs_only); ctx.set_status(tr("Use Save Frame on this device")); }
             }
             DialogRequest::StylingAssistantAction { commit_and_next } => {
                 if commit_and_next {
@@ -599,6 +665,14 @@ impl DialogState {
     }
 }
 
+fn save_timecodes(ctx: &mut AppContext, path: &Path) {
+    let length = ctx.video.frame_count().max(0) as usize;
+    match ctx.active_framerate().save(path, length) {
+        Ok(()) => ctx.set_status(format!("Saved timecodes: {}", path.display())),
+        Err(e) => ctx.set_status(format!("Timecode save error: {e}")),
+    }
+}
+
 fn save_video_snapshot(ctx: &mut AppContext, dest: &Path, raw: bool, subs_only: bool) {
     match write_video_snapshot(ctx, dest, raw, subs_only) {
         Ok(()) => ctx.set_status(format!("Saved frame snapshot: {}", dest.display())),
@@ -612,20 +686,27 @@ pub(crate) fn write_video_snapshot(
     raw: bool,
     subs_only: bool,
 ) -> aegisub_video::Result<()> {
+    snapshot_frame(ctx, raw, subs_only)?.save_png(dest)
+}
+
+fn snapshot_frame(ctx: &AppContext, raw: bool, subs_only: bool) -> aegisub_video::Result<VideoFrame> {
     let frame_n = ctx.video.frame_n();
     let time_ms = ctx.video.time_at_frame(frame_n, TimeMode::Exact);
     let (dw, dh) = ctx.video.display_resolution();
     let mut frame = if subs_only {
         VideoFrame::new_blank(dw.max(16), dh.max(16), false)
     } else {
-        ctx.video.async_provider()
-            .ok_or_else(|| aegisub_video::VideoError::OpenError("No video loaded".into()))?
-            .get_frame_sync(frame_n)?
+        let provider = ctx.video.async_provider()
+            .ok_or_else(|| aegisub_video::VideoError::OpenError("No video loaded".into()))?;
+        match provider.latest_frame() {
+            Some((n,frame)) if n==frame_n => (*frame).clone(),
+            _ => provider.get_frame_sync(frame_n)?,
+        }
     };
     if !raw {
         ctx.subs_provider.render(&mut frame, time_ms as f64 / 1000.0);
     }
-    frame.save_png(dest)
+    Ok(frame)
 }
 
 fn current_epoch_ms() -> i64 {
@@ -660,6 +741,7 @@ pub struct AegisubAppState {
     #[cfg(all(feature = "android", target_os = "android"))]
     android: crate::android::Platform,
     audio_loader: crate::media_audio::AudioLoader,
+    guard: document_guard::Guard,
     last_playback_tick: Option<Instant>,
     video_audio_synced: bool,
 }
@@ -724,6 +806,7 @@ impl AegisubAppState {
             #[cfg(all(feature = "android", target_os = "android"))]
             android: crate::android::Platform::default(),
             audio_loader: crate::media_audio::AudioLoader::default(),
+            guard: document_guard::Guard::new(load_system_fonts),
             last_playback_tick: None,
             video_audio_synced: false,
         };
@@ -899,6 +982,14 @@ impl AegisubAppState {
         let loading = self.audio_loader.poll(&mut self.ctx);
         self.ensure_audio_player_synced();
 
+        // The user may already be playing video when its background audio
+        // import completes. Join at the current frame, not the original seek.
+        if self.audio_loader.take_attached_video_audio() && self.ctx.video.is_playing() {
+            let start = self.ctx.video.time_at_frame(self.ctx.video.frame_n(), TimeMode::Exact);
+            self.ctx.audio.play_to_end(start);
+            self.video_audio_synced = true;
+        }
+
         let audio_playing = self.ctx.audio.is_playing();
         let video_playing = self.ctx.video.is_playing();
 
@@ -970,11 +1061,25 @@ impl AegisubAppState {
 
     /// Execute any registered command by canonical name, logging errors & syncing playback.
     pub fn execute_command(&mut self, name: &str) {
+        if self.guard.active() || self.guard.command(&self.ctx, name) {
+            return;
+        }
+        self.execute_confirmed_command(name);
+    }
+
+    fn execute_confirmed_command(&mut self, name: &str) {
         if name.starts_with("automation/lua/") {
             self.dialogs.standard.start_script(&mut self.ctx, &self.registry, name);
             return;
         }
         self.ensure_audio_player_synced();
+        if name == "subtitle/open/video" {
+            if let Some(path) = self.ctx.video_path.as_deref() {
+                if self.dialogs.mkv_picker.pick_explicit_track(path) {
+                    return;
+                }
+            }
+        }
         if name == "audio/open/video" {
             if let Some(path) = self.ctx.video_path.clone() {
                 self.audio_loader.start(&mut self.ctx, path, true);
@@ -1000,7 +1105,9 @@ impl AegisubAppState {
                 self.ensure_audio_player_synced();
                 match name {
                     "video/play" => {
-                        if self.ctx.video.is_playing() && self.ctx.audio.provider().is_some() {
+                        if self.ctx.video.is_playing() && self.ctx.audio.provider().is_some()
+                            && !self.audio_loader.follows_video()
+                        {
                             let start_ms = self
                                 .ctx
                                 .video
@@ -1010,7 +1117,9 @@ impl AegisubAppState {
                         }
                     }
                     "video/play/line" => {
-                        if self.ctx.video.is_playing() && self.ctx.audio.provider().is_some() {
+                        if self.ctx.video.is_playing() && self.ctx.audio.provider().is_some()
+                            && !self.audio_loader.follows_video()
+                        {
                             if let Some(ev) = self.ctx.active_line() {
                                 let range = TimeRange::new(ev.start.ms(), ev.end.ms());
                                 self.ctx.audio.play_range(range);
@@ -1079,6 +1188,13 @@ impl AegisubAppState {
     /// Route a dropped, CLI-supplied, or Android-intent file path / deep-link URI to the
     /// appropriate loader (subtitles, video + MKV subtitle track prompt, audio, or collab link).
     pub fn handle_dropped_path(&mut self, path: &Path) {
+        if self.guard.active() || self.guard.file(&self.ctx, path) {
+            return;
+        }
+        self.open_confirmed_path(path);
+    }
+
+    fn open_confirmed_path(&mut self, path: &Path) {
         let raw = path.to_string_lossy();
         if raw.starts_with("aegisub-sync://")
             || raw.starts_with("aegisub://")
@@ -1148,19 +1264,28 @@ impl AegisubApp {
     /// starting the Tokio async worker runtime, and auto-starting the embedded Control Bridge
     /// if `Tool/Control Bridge/Enabled` is true.
     pub fn new(cc: &eframe::CreationContext<'_>, initial_file: Option<PathBuf>) -> Self {
+        Self::create(cc,initial_file,true)
+    }
+
+    pub(crate) fn create(cc:&eframe::CreationContext<'_>,initial_file:Option<PathBuf>,interactive:bool)->Self {
         aegisub_i18n::init_from_system_locale();
         #[cfg(all(feature = "android", target_os = "android"))]
         crate::android::apply_device_language();
-        install_cjk_fallback_fonts(&cc.egui_ctx);
         let rt = tokio::runtime::Builder::new_multi_thread()
             .worker_threads(2)
             .enable_all()
             .build()
             .expect("failed to create tokio runtime");
         let (async_tx, async_rx) = mpsc::channel();
-        let mut state = AegisubAppState::new(initial_file);
-        state.bridge_handler.set_egui_ctx(cc.egui_ctx.clone());
-        state.start_control_bridge_if_enabled();
+        let mut state = AegisubAppState::new(None);
+        state.guard.enabled = interactive;
+        if interactive {
+            if let Some(storage) = cc.storage { crate::profile::restore(&mut state, storage); }
+            state.bridge_handler.set_egui_ctx(cc.egui_ctx.clone());
+            state.start_control_bridge_if_enabled();
+        }
+        install_cjk_fallback_fonts(&cc.egui_ctx);
+        if let Some(path) = initial_file { state.handle_dropped_path(&path); }
         Self {
             state,
             rt,
@@ -1173,12 +1298,24 @@ impl AegisubApp {
 pub use crate::fonts::install_cjk_fallback_fonts;
 
 impl eframe::App for AegisubApp {
+    fn save(&mut self, storage:&mut dyn eframe::Storage) {
+        crate::profile::save(&self.state,storage);
+    }
+
     #[cfg(all(feature = "android", target_os = "android"))]
     fn raw_input_hook(&mut self, ctx: &egui::Context, input: &mut egui::RawInput) {
         self.state.android.input(ctx, input);
     }
 
     fn update(&mut self, egui_ctx: &egui::Context, _frame: &mut eframe::Frame) {
+        self.state.guard.intercept_close(&self.state.ctx, egui_ctx);
+        if self.state.guard.active() {
+            egui_ctx.memory_mut(|memory| {
+                if let Some(focus) = memory.focused() {
+                    memory.surrender_focus(focus);
+                }
+            });
+        }
         if self.state.dialogs.standard.poll_script(egui_ctx, &mut self.state.ctx) {
             return;
         }
@@ -1218,24 +1355,12 @@ impl eframe::App for AegisubApp {
             }
         }
 
-        // 6. Dispatch global keyboard shortcuts (when no text widget has focus)
-        if !egui_ctx.wants_keyboard_input() {
-            if let Some(key_str) = capture_egui_hotkey(egui_ctx) {
-                let cmd_opt = self
-                    .state
-                    .ctx
-                    .hotkeys
-                    .scan("Subtitle Grid", &key_str, true)
-                    .map(String::from);
-                if let Some(cmd) = cmd_opt {
-                    self.state.execute_command(&cmd);
-                }
-            }
-        }
+        // 6. Respect the focused editor and scoped shortcuts before drawing widgets.
+        let shortcut = crate::shortcuts::capture(egui_ctx,&mut self.state);
 
         let screen_w = egui_ctx.screen_rect().width();
         let mobile = self.state.is_mobile_layout(screen_w);
-        let mut pending_cmd: Option<String> = None;
+        let mut pending_cmd = shortcut;
 
         // 7. Top Menu Bar (driven by MenuConfig::load_default())
         egui::TopBottomPanel::top("aegisub_menu_bar").show(egui_ctx, |ui| {
@@ -1703,7 +1828,14 @@ impl eframe::App for AegisubApp {
 
         // Execute triggered command & drain queued DialogRequests
         if let Some(cmd) = pending_cmd {
+            #[cfg(feature = "desktop")]
+            if matches!(cmd.as_str(), "edit/line/paste" | "edit/line/paste/over") {
+                self.state.ctx.clipboard_text = arboard::Clipboard::new().and_then(|mut c| c.get_text()).unwrap_or_default();
+            }
             self.state.execute_command(&cmd);
+            if matches!(cmd.as_str(), "edit/line/copy" | "edit/line/cut" | "video/copy_coordinates") {
+                egui_ctx.copy_text(self.state.ctx.clipboard_text.clone());
+            }
         }
         self.state.drain_pending_dialogs(Some(egui_ctx), true);
 
@@ -1744,6 +1876,7 @@ impl eframe::App for AegisubApp {
             &mut self.state.ctx,
             &mut self.state.dialogs.mkv_picker,
         );
+        self.state.show_unsaved_prompt(egui_ctx);
     }
 }
 
@@ -1772,18 +1905,19 @@ pub(crate) fn render_menu_by_name(
                     let active = (cmd.flags().contains(CommandFlags::TOGGLE)
                         || cmd.flags().contains(CommandFlags::RADIO))
                         && cmd.is_active(ctx);
-                    let mut display = if active {
+                    let display = if active {
                         format!("✓ {label}")
                     } else {
                         label
                     };
+                    let mut button = if let Some(image) = crate::ui::icons::menu_image(ui,command) {
+                        egui::Button::image_and_text(image,display)
+                    } else { egui::Button::new(display) };
                     if let Some(hk) = ctx.hotkeys.get_hotkey("Default", command) {
-                        display.push_str(&format!("   [{hk}]"));
+                        button = button.shortcut_text(hk);
                     }
-                    if ui
-                        .add_enabled(enabled, egui::Button::new(display))
-                        .clicked()
-                    {
+                    let paste = cfg!(feature="desktop") && matches!(command.as_str(),"edit/line/paste"|"edit/line/paste/over");
+                    if ui.add_enabled(enabled || paste, button).clicked() {
                         *triggered_cmd = Some(command.clone());
                         ui.close_menu();
                     }
@@ -1973,11 +2107,7 @@ fn show_file_path_modal(
                     let _ = ctx.load_timecodes(&p);
                 }
                 FilePathModalKind::SaveTimecodes => {
-                    let length = ctx.video.frame_count().max(0) as usize;
-                    match ctx.active_framerate().save(&p, length) {
-                        Ok(()) => ctx.set_status(format!("Saved timecodes: {}", p.display())),
-                        Err(e) => ctx.set_status(format!("Timecode save error: {e}")),
-                    }
+                    save_timecodes(ctx, &p);
                 }
                 FilePathModalKind::SaveFrameSnapshot { raw, subs_only } => {
                     save_video_snapshot(ctx, &p, raw, subs_only);
@@ -2073,43 +2203,4 @@ fn toolbar_short_label(cmd: &str, fallback: &str) -> String {
             }
         }
     }
-}
-
-fn capture_egui_hotkey(egui_ctx: &egui::Context) -> Option<String> {
-    egui_ctx.input(|i| {
-        let mut prefix = String::new();
-        if i.modifiers.ctrl || i.modifiers.command {
-            prefix.push_str("Ctrl-");
-        }
-        if i.modifiers.alt {
-            prefix.push_str("Alt-");
-        }
-        if i.modifiers.shift {
-            prefix.push_str("Shift-");
-        }
-        let checks: &[(egui::Key, &str)] = &[
-            (egui::Key::Z, "Z"),
-            (egui::Key::Y, "Y"),
-            (egui::Key::S, "S"),
-            (egui::Key::O, "O"),
-            (egui::Key::N, "N"),
-            (egui::Key::F, "F"),
-            (egui::Key::H, "H"),
-            (egui::Key::I, "I"),
-            (egui::Key::D, "D"),
-            (egui::Key::G, "G"),
-            (egui::Key::Delete, "Delete"),
-            (egui::Key::ArrowLeft, "Left"),
-            (egui::Key::ArrowRight, "Right"),
-            (egui::Key::ArrowUp, "Up"),
-            (egui::Key::ArrowDown, "Down"),
-            (egui::Key::Space, "Space"),
-        ];
-        for &(key, name) in checks {
-            if i.key_pressed(key) && (!prefix.is_empty() || matches!(key, egui::Key::Delete)) {
-                return Some(format!("{prefix}{name}"));
-            }
-        }
-        None
-    })
 }

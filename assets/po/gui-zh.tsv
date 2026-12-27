@@ -363,3 +363,18 @@ Secondary (\2c)	次要颜色 (\2c)	次要顏色 (\2c)
 Outline (\3c)	描边 (\3c)	外框 (\3c)
 Shadow (\4c)	阴影 (\4c)	陰影 (\4c)
 ASS Alpha (0=opaque)	ASS 透明度（0 为不透明）	ASS 透明度（0 為不透明）
+Save changes?	是否保存更改？	是否儲存變更？
+Discarding will lose the current edits.	放弃后，未保存的更改将丢失。	放棄後，未儲存的變更將遺失。
+Discard	放弃更改	放棄變更
+The document is still unsaved.	文档尚未保存。	文件尚未儲存。
+Choose ASS to preserve all edits.	请选择 ASS 格式以保留全部编辑内容。	請選擇 ASS 格式以保留全部編輯內容。
+Untitled	未命名	未命名
+Save	保存	儲存
+Horiz.	水平	水平
+Vert.	垂直	垂直
+Vol.	音量	音量
+Frame copied	视频帧已复制	已複製視訊影格
+Use Save Frame on this device	请使用保存当前帧	請使用儲存目前影格
+Overflow detection	超画幅检测	超出畫面檢查
+Rendered width	渲染宽度	算繪寬度
+Character count	字符数	字元數

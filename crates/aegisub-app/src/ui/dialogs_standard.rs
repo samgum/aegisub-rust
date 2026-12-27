@@ -577,11 +577,11 @@ fn show_about_dialog(egui_ctx: &egui::Context, st: &mut StandardDialogsState) {
         .resizable(false)
         .show(egui_ctx, |ui| {
             ui.heading(tr("Aegisub-Rust (SGMY Fork v3.5.1)"));
-            ui.label(tr("100% pure-Rust cross-platform subtitle editor for Windows, macOS, Linux, and Android."));
+            ui.label(tr("Cross-platform subtitle editor for Windows, macOS, Linux, and Android."));
             ui.separator();
             ui.label(tr("• 12 Subtitle Formats (ASS, SSA, SRT, LRC, TTML, EBU STL, MKV, etc.)"));
             ui.label(tr("• Pure-Rust tiny-skia ASS Renderer + 16-bit HDR10/HLG CPU Tonemapper"));
-            ui.label(tr("• Real-time E2EE Collaboration (Wire-compatible with samgum/Aegisub 3.5.1)"));
+            ui.label(tr("• Real-time collaboration with end-to-end encryption"));
             ui.label(tr("• AI Grammar Analysis, Batch Translate, Proofread & Forced Alignment"));
             ui.label(tr("• Automation 4 (Lua 5.4) + Local Control Bridge & MCP"));
             ui.separator();
@@ -623,7 +623,8 @@ fn show_language_dialog(
         match aegisub_i18n::set_language(&st.selected_lang) {
             Ok(()) => {
                 ctx.set_string_option("App/Language", st.selected_lang.clone());
-                ctx.set_status(format!("Language switched to {}", st.selected_lang));
+                crate::fonts::install_cjk_fallback_fonts(egui_ctx);
+                ctx.set_status(tr("Ready"));
                 open = false;
             }
             Err(e) => ctx.set_status(format!("Language error: {e}")),
@@ -1150,7 +1151,7 @@ fn show_export_dialog(
                         let fps = ctx.active_framerate();
                         match ctx.format_registry.get_writer(&dest) {
                             Ok(writer) => {
-                                match writer.write_file(
+                                match writer.export_file(
                                     &exported_file,
                                     &dest,
                                     &fps,

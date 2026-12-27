@@ -19,6 +19,14 @@ Windows 安装器使用 Inno Setup 6.5+ [官方语言包](https://jrsoftware.org
 
 普通 CI 及没有签名配置的 Release 使用 [Android 开源项目的公开测试签名](https://android.googlesource.com/platform/build/+/refs/tags/android-15.0.0_r1/target/product/security/) 和单独包名 `org.sgmy.aegisub.test`。签名文件按 SHA-256 校验。**仅供测试**，任何人都能制作同签名更新，勿用于敏感数据。正式发行使用独立包名 `org.sgmy.aegisub`。需要为 Release 配置名为 `ANDROID_KEYSTORE_BASE64`、`ANDROID_STORE_PASSWORD`、`ANDROID_KEY_ALIAS`、`ANDROID_KEY_PASSWORD` 的 Actions Secrets，配置不全会终止打包。
 
+## 已核验证据
+
+* [Windows 1ecfe49](https://github.com/samgum/aegisub-rust/actions/runs/52186223875/job/161375075828) 已通过便携 ZIP 检查、Inno Setup 编译、简体中文静默安装、CLI 启动、五种扩展名注册及卸载。另下载该次产物检查了 PE 资源。GUI 的 Machine 为 0x8664、Subsystem 为 2，GUI 和安装引导程序均含 11 个图标资源，包含 16、32、48、64 和 256 像素规格。便携包内含 Noto CJK 文件及许可。Inno Setup 使用 32 位引导程序安装 64 位应用。
+* [Linux b0f744d](https://github.com/samgum/aegisub-rust/actions/runs/52186440132/job/161375782131) 在 Xvfb 中采集 GUI，完成 DEB 生成及解包、CLI 启动、完整 tar.gz 和上传。与首轮相比，CI 与 DEB 增补 X11 的 libxkbcommon-x11-0 运行库。
+* [Android 83f70fb](https://github.com/samgum/aegisub-rust/actions/runs/52185721676/job/161373424848) 已核实 arm64-v8a Release 变体的测试包名和签名，apksigner 报告 v2、v3 均验证通过。手机安装与运行结果单独核查。
+
+这些链接证明对应提交的独立任务，完整构建状态以最新提交为准。
+
 ## 人工验收边界
 
 以上为脚本检查项。每次构建以具体运行的日志和产物为准。还需在干净系统安装和升级，确认图标、启动、文件关联、中文路径与用户数据保留。Android 需在目标 ABI 验证安装、启动、触摸键盘、SAF 和音频。macOS 需检查 Finder 拖入安装、首次启动和系统安全提示。

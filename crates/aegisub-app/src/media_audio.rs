@@ -30,6 +30,7 @@ impl Drop for Job {
 pub(crate) struct AudioLoader {
     video: Option<Weak<dyn VideoProvider>>,
     job: Option<Job>,
+    attached_video_audio: bool,
 }
 
 fn decode(path: &Path, dir: &Path, cancelled: &AtomicBool) -> AudioResult {
@@ -44,6 +45,14 @@ fn decode(path: &Path, dir: &Path, cancelled: &AtomicBool) -> AudioResult {
 }
 
 impl AudioLoader {
+    pub(crate) fn follows_video(&self) -> bool {
+        self.job.as_ref().is_some_and(|job| job.follows_video)
+    }
+
+    pub(crate) fn take_attached_video_audio(&mut self) -> bool {
+        std::mem::take(&mut self.attached_video_audio)
+    }
+
     pub(crate) fn cancel(&mut self) {
         self.job = None;
     }
@@ -82,7 +91,7 @@ impl AudioLoader {
         };
         if changed {
             self.video = attached.map(Arc::downgrade);
-            if self.job.as_ref().is_some_and(|job| job.follows_video) {
+            if self.follows_video() {
                 self.cancel();
             }
             if self.job.is_none()
@@ -99,6 +108,7 @@ impl AudioLoader {
         let path = job.path.clone();
         match job.result.try_recv() {
             Ok(Ok(provider)) => {
+                self.attached_video_audio = job.follows_video;
                 ctx.attach_audio_provider(provider, Some(path.clone()));
                 let name = path.file_name().unwrap_or_default().to_string_lossy();
                 ctx.set_status(format!("{} {name}", crate::ui::tr("Loaded audio")));

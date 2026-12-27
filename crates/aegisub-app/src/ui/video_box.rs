@@ -890,13 +890,12 @@ pub fn show_video_box(
             // Bottom VideoSlider with magenta keyframe ticks
             ui.add_space(1.0);
             let slider_h = if touch_friendly { 32.0 } else { 15.0 };
-            let (slider_rect, slider_resp) = ui.allocate_exact_size(
-                Vec2::new(ui.available_width().max(120.0), slider_h),
-                Sense::click_and_drag(),
-            );
+            let (_,slider_rect) = ui.allocate_space(Vec2::new(ui.available_width().max(120.0), slider_h));
+            let slider_resp = ui.interact(slider_rect,egui::Id::new("video-seek"),Sense::click_and_drag());
+            if slider_resp.clicked() { slider_resp.request_focus(); }
             let sp = ui.painter_at(slider_rect);
             sp.rect_filled(slider_rect, 1.0, Color32::from_gray(228));
-            sp.rect_stroke(slider_rect, 1.0, Stroke::new(1.0, Color32::from_gray(172)));
+            sp.rect_stroke(slider_rect, 1.0, Stroke::new(1.0, if slider_resp.has_focus() {Color32::from_rgb(40,113,185)} else { Color32::from_gray(172) }));
 
             let denom = (frame_count - 1).max(1) as f32;
             // Draw magenta keyframe ticks
@@ -1048,6 +1047,8 @@ pub fn show_video_box(
                 );
 
                 if !touch_friendly && ui.available_width() >= 320.0 {
+                    ui.add_space(8.0);
+                    ui.separator();
                     if let Some(line) = ctx.active_line() {
                         ui.monospace(format!(
                             "{:+} ms  {:+} ms",
