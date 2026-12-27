@@ -710,7 +710,7 @@ mod tests {
 
     #[test]
     fn hunspell_spellchecker_aff_expansion_user_dict_and_suggestions() {
-        let dic = "4\nwalk/SG\nhappy/U\nLondon\nhello\n";
+        let dic = "5\nwalk/SG\nhappy/U\nLondon\nhello\nin\n";
         let aff = "\
 SFX S Y 1
 SFX S 0 s .

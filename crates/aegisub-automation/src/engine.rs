@@ -186,7 +186,16 @@ impl LuaScript {
             .map(|n| n.to_string_lossy().into_owned())
             .unwrap_or_else(|| pretty_name.clone());
 
-        let lua = Lua::new();
+        // SAFETY: Enable the standard Lua `debug` library alongside `ALL_SAFE`
+        // (matching upstream `luaL_openlibs`) so Lua 5.1 `setfenv`/`getfenv`
+        // compatibility shims and `debug.traceback` work natively in Lua 5.4.
+        let lua = unsafe {
+            Lua::unsafe_new_with(
+                mlua::StdLib::ALL_SAFE | mlua::StdLib::DEBUG,
+                mlua::LuaOptions::default(),
+            )
+        }
+        .unwrap_or_else(|_| Lua::new());
         let host_slot: Arc<Mutex<Arc<dyn AutomationHost>>> =
             Arc::new(Mutex::new(Arc::new(DefaultAutomationHost::new())));
         let cancelled = Arc::new(AtomicBool::new(false));

@@ -322,8 +322,11 @@ impl UserData for LuaAssFile {
         methods.add_meta_method(MetaMethod::Index, |lua, this, key: Value| match key {
             Value::Integer(idx) => {
                 let st = this.state.lock();
-                let pos = st.check_bounds(idx)?;
-                let entry = &st.lines[pos];
+                st.check_valid()?;
+                if idx < 1 || (idx as usize) > st.lines.len() {
+                    return Ok(Value::Nil);
+                }
+                let entry = &st.lines[(idx - 1) as usize];
                 let file = st.file.lock();
                 let tbl = ass_entry_to_lua(lua, entry, &file)?;
                 Ok(Value::Table(tbl))
@@ -331,8 +334,11 @@ impl UserData for LuaAssFile {
             Value::Number(num) => {
                 let idx = num as i64;
                 let st = this.state.lock();
-                let pos = st.check_bounds(idx)?;
-                let entry = &st.lines[pos];
+                st.check_valid()?;
+                if idx < 1 || (idx as usize) > st.lines.len() {
+                    return Ok(Value::Nil);
+                }
+                let entry = &st.lines[(idx - 1) as usize];
                 let file = st.file.lock();
                 let tbl = ass_entry_to_lua(lua, entry, &file)?;
                 Ok(Value::Table(tbl))
