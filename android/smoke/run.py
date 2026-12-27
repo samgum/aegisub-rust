@@ -33,13 +33,48 @@ def markers():
     return adb('logcat', '-d', '-v', 'raw', '-s', 'AegisubSmoke:I')
 
 
-def wait(marker, timeout=45):
+def visible_controls():
+    # Keep the UI dump out of Downloads and DocumentsUI's recent files.
+    try:
+        shell('uiautomator', 'dump', '/data/local/tmp/aegisub-picker.xml')
+        return ET.fromstring(shell('cat', '/data/local/tmp/aegisub-picker.xml'))
+    except (ET.ParseError, subprocess.CalledProcessError):
+        return ET.Element('hierarchy')
+
+
+def tap_control(node):
+    x0, y0, x1, y1 = map(int, re.findall(r'\d+', node.get('bounds')))
+    shell('input', 'tap', str((x0 + x1) // 2), str((y0 + y1) // 2))
+
+
+def launcher_blocked(root):
+    # The emulator launcher can stall during cold boot. Leave errors from
+    # the app, DocumentsUI, the IME or any unrelated process untouched.
+    labels = {node.get('text', '') for node in root.iter('node')}
+    launchers = ('Pixel Launcher', 'Launcher3', 'Quickstep', 'Android Launcher')
+    if not any(text.startswith(launchers) and 'responding' in text for text in labels):
+        return False
+    for node in root.iter('node'):
+        if node.get('text') == 'Wait':
+            print('Waiting for the emulator launcher to recover', flush=True)
+            tap_control(node)
+            time.sleep(1.0)
+            return True
+    raise RuntimeError('Launcher ANR is blocking the emulator')
+
+
+def wait(marker, timeout=60, retry_tap=None):
     until = time.monotonic() + timeout
+    check_after = time.monotonic() + 2
     while time.monotonic() < until:
         for line in markers().splitlines():
             if line.startswith(marker):
                 print(line, flush=True)
                 return line
+        if time.monotonic() > check_after:
+            if launcher_blocked(visible_controls()) and retry_tap is not None:
+                shell('input', 'tap', *retry_tap)
+            check_after = time.monotonic() + 2
         time.sleep(0.35)
     raise TimeoutError(f'Missing {marker}')
 
@@ -49,32 +84,22 @@ def choose(name):
     time.sleep(1.5)
     opened_drawer = False
     for _ in range(18):
-        try:
-            # Keep the UI dump out of Downloads and DocumentsUI's recent files.
-            shell('uiautomator', 'dump', '/data/local/tmp/aegisub-picker.xml')
-            root = ET.fromstring(shell('cat', '/data/local/tmp/aegisub-picker.xml'))
-        except (ET.ParseError, subprocess.CalledProcessError):
-            time.sleep(1)
+        root = visible_controls()
+        if launcher_blocked(root):
             continue
         matches = {}
-        labels = {node.get('text', '') for node in root.iter('node')}
         for node in root.iter('node'):
             label = node.get('text') or node.get('content-desc') or ''
-            # A cold Google APIs image may show a launcher ANR on initial boot.
-            # Never dismiss a crash or ANR from the editor or DocumentsUI.
-            if label == 'Wait' and any('Pixel Launcher' in text and 'responding' in text for text in labels):
-                matches['wait_launcher'] = node
             if name in label or name.split('.')[0] == label:
                 matches['file'] = node
             if label == 'Downloads' and 'title' in node.get('resource-id', ''):
                 matches['Downloads'] = node
             if label in ('Show roots', 'Open navigation drawer', 'Show navigation drawer'):
                 matches['drawer'] = node
-        for action in ['wait_launcher', 'file', 'Downloads', 'drawer']:
+        for action in ['file', 'Downloads', 'drawer']:
             if action not in matches or (action == 'drawer' and opened_drawer):
                 continue
-            x0, y0, x1, y1 = map(int, re.findall(r'\d+', matches[action].get('bounds')))
-            shell('input', 'tap', str((x0 + x1) // 2), str((y0 + y1) // 2))
+            tap_control(matches[action])
             if action == 'file':
                 return
             if action == 'drawer':
@@ -112,9 +137,10 @@ def main():
     wait('SAF_OPEN')
     _, x, y = wait('EDITOR').split()
     time.sleep(1)
+    launcher_blocked(visible_controls())
     screen('01-edit')
     shell('input', 'tap', x, y)
-    wait('FOCUSED')
+    wait('FOCUSED', retry_tap=(x, y))
     # GameActivity creates an input connection before egui has a text focus.
     # Switch to the test IME only once the real field has accepted the tap.
     shell('ime', 'set', IME)

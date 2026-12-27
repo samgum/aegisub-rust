@@ -145,10 +145,10 @@ fn env_non_empty(name: &str) -> Option<String> {
         .filter(|v| !v.is_empty())
 }
 
-/// Return platform-specific user config discovery paths for `control_bridge.json`
-/// in exact upstream order (excluding `AEGISUB_CONTROL_FILE`, which is checked before these).
+/// Try this GUI’s profile, followed by the original platform discovery paths.
 pub fn platform_discovery_paths() -> Vec<PathBuf> {
-    let mut paths = Vec::new();
+    // ProjectDirs includes the application qualifier and a config suffix on Windows.
+    let mut paths = vec![aegisub_core::PathManager::new().decode("?user/control_bridge.json")];
 
     #[cfg(target_os = "windows")]
     {

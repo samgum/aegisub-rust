@@ -7,8 +7,8 @@ permissions:
   contents: read
 
 jobs:
-  emulator:
-    name: Android API 35 x86_64 — SAF, IME, audio and video
+  build:
+    name: Build isolated x86_64 acceptance APK
     runs-on: ubuntu-latest
     timeout-minutes: 45
     env:
@@ -28,12 +28,8 @@ jobs:
         with:
           targets: x86_64-linux-android
       - uses: Swatinem/rust-cache@v2
-      - name: Prepare test-only input method and Android emulator
+      - name: Prepare test-only input method
         run: |
-          test -c /dev/kvm
-          sudo chown "$(id -un)" /dev/kvm
-          sudo apt-get update
-          sudo apt-get install -y ffmpeg
           ndk=$(find "$ANDROID_HOME/ndk" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -1)
           test -d "$ndk"
           echo "ANDROID_NDK_HOME=$ndk" >> "$GITHUB_ENV"
@@ -46,12 +42,36 @@ jobs:
           cargo ndk -t x86_64 --platform 24 -o android/app/src/main/jniLibs build \
             --release -p aegisub-app --lib --no-default-features --features android-smoke
           bash packaging/android/package.sh
+      - name: Cache only this run's instrumented APK for emulator retries
+        uses: actions/cache/save@v4
+        with:
+          path: dist/*-android-x86_64.apk
+          key: android-smoke-apk-${{ github.run_id }}-${{ github.sha }}
+
+  emulator:
+    needs: build
+    name: Android API 35 x86_64 — SAF, IME, audio and video
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/cache/restore@v4
+        with:
+          path: dist/*-android-x86_64.apk
+          key: android-smoke-apk-${{ github.run_id }}-${{ github.sha }}
+          fail-on-cache-miss: true
+      - name: Prepare AOSP emulator
+        run: |
+          test -c /dev/kvm
+          sudo chown "$(id -un)" /dev/kvm
+          sudo apt-get update
+          sudo apt-get install -y ffmpeg
       - name: Install APK and exercise Android platform integrations
         uses: reactivecircus/android-emulator-runner@v2
         with:
           api-level: 35
           arch: x86_64
-          target: google_apis
+          target: default
           profile: pixel_6
           ram-size: 3072M
           disable-animations: true
