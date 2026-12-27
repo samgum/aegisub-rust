@@ -34,7 +34,7 @@ const FLAG_NO_EMPTY_SUBEXPRESSIONS: u32 = 1 << 8;
 /// (`karaskel.lua`, `kara-templater.lua`, `karaoke-auto-leadin.lua`, etc.) run seamlessly
 /// under Lua 5.4.
 pub fn install_lua51_compat(lua: &Lua) -> LuaResult<()> {
-    const COMPAT_LUA: &str = r#"
+    const COMPAT_LUA: &str = r##"
 -- Lua 5.1 / 5.2 compatibility globals
 if not unpack then unpack = table.unpack end
 if not loadstring then loadstring = load end
@@ -243,7 +243,7 @@ do
     package.preload["bit32"] = function() return bit32 end
     package.preload["bit"] = function() return bit end
 end
-"#;
+"##;
     lua.load(COMPAT_LUA)
         .set_name("=aegisub_lua51_compat")
         .exec()
@@ -1166,7 +1166,8 @@ fn create_lfs_module(lua: &Lua) -> LuaResult<Table> {
                 if *borrowed.closed.lock() {
                     return Ok(None);
                 }
-                Ok(borrowed.entries.lock().next())
+                let next_entry = borrowed.entries.lock().next();
+                Ok(next_entry)
             })?;
             Ok((next_fn, ud))
         })?,
@@ -1255,7 +1256,7 @@ fn create_clipboard_module(
 // ============================================================================
 
 fn create_util_module(lua: &Lua) -> LuaResult<Table> {
-    const UTIL_LUA: &str = r#"
+    const UTIL_LUA: &str = r##"
 local error    = error
 local pairs    = pairs
 local select   = select
@@ -1485,6 +1486,6 @@ return {
     interpolate_color = interpolate_color,
     interpolate_alpha = interpolate_alpha,
 }
-"#;
+"##;
     lua.load(UTIL_LUA).set_name("=aegisub.util").eval::<Table>()
 }
