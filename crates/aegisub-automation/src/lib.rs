@@ -18,6 +18,7 @@ pub mod engine;
 pub mod lua_assfile;
 pub mod manager;
 pub mod modules;
+pub mod moonscript;
 pub mod types;
 
 // Top-level re-exports
@@ -30,6 +31,7 @@ pub use manager::{
     AutoloadScriptManager, LocalScriptManager, ManagedFilterRef, ManagedMacroRef, ScriptManager,
     BUNDLED_AUTOLOAD_SCRIPTS,
 };
+pub use moonscript::{compile_moonscript_to_lua, is_moonscript_path};
 pub use types::{
     deserialize_config, serialize_config, AutomationError, AutomationHost, ConfigControlKind,
     ConfigDialogControl, ConfigDialogSpec, ConfigValue, DefaultAutomationHost, DialogButton,
@@ -564,9 +566,10 @@ aegisub.register_macro("Dialog Test", "", run_dialog)
     #[test]
     fn bundled_upstream_scripts_load_and_execute() {
         let mgr = ScriptManager::with_bundled_defaults(Vec::new());
+        assert_eq!(BUNDLED_AUTOLOAD_SCRIPTS.len(), 7);
         assert_eq!(mgr.autoload.scripts().len(), BUNDLED_AUTOLOAD_SCRIPTS.len());
 
-        // Every single bundled upstream .lua autoload script must load cleanly on Lua 5.4!
+        // Every single bundled upstream .lua & .moon autoload script must load cleanly on Lua 5.4!
         for script in mgr.autoload.scripts() {
             assert!(
                 script.is_loaded(),
@@ -717,5 +720,338 @@ end)
         )
         .expect("disk macro runs");
         assert_eq!(file.events[0].text, "pong");
+    }
+
+    #[test]
+    fn bundled_select_overlaps_moon_executes_natively() {
+        let mgr = ScriptManager::with_bundled_defaults(Vec::new());
+        let macro_ref = mgr
+            .find_macro_by_command("automation/lua/select-overlaps/Select overlaps")
+            .expect("bundled select-overlaps.moon should register 'Select overlaps' macro");
+        assert_eq!(macro_ref.feature.name, "Select overlaps");
+
+        let mut file = AssFile::new();
+        file.load_default_with_resolution(false, Some((1280, 720)));
+
+        let lines_spec = [
+            (1000, 4000, false, "Line 0 (base)"),
+            (2000, 3000, false, "Line 1 (overlaps 0)"),
+            (2500, 3500, true, "Line 2 (comment overlap ignored)"),
+            (4000, 6000, false, "Line 3 (touches 0 at 4000, no overlap)"),
+            (5500, 7000, false, "Line 4 (overlaps 3)"),
+            (8000, 9000, false, "Line 5 (after gap)"),
+        ];
+        for (start, end, comment, text) in lines_spec {
+            let mut d = AssDialogue::new();
+            d.start = Time::new(start);
+            d.end = Time::new(end);
+            d.comment = comment;
+            d.text = text.to_string();
+            file.events.push(d);
+        }
+        file.reindex_rows();
+
+        let host = Arc::new(DefaultAutomationHost::new());
+
+        // Case 1: #selection <= 1 scans ALL dialogue lines in the file
+        let res_all = mgr
+            .run_macro(&macro_ref, &mut file, &[0], Some(0), host.clone())
+            .expect("select-overlaps whole-file run");
+        assert!(!res_all.cancelled);
+        assert_eq!(res_all.selected_rows, Some(vec![1, 4]));
+
+        // Case 2: #selection > 1 scans ONLY the selected lines
+        let res_sub = mgr
+            .run_macro(&macro_ref, &mut file, &[3, 4, 5], Some(3), host.clone())
+            .expect("select-overlaps selection-scoped run");
+        assert!(!res_sub.cancelled);
+        assert_eq!(res_sub.selected_rows, Some(vec![4]));
+
+        // Case 3: Out-of-order dialogue timestamps are sorted by start_time before overlap check
+        let mut unsorted = AssFile::new();
+        unsorted.load_default_with_resolution(false, Some((1280, 720)));
+        let mut late = AssDialogue::new();
+        late.start = Time::new(5000);
+        late.end = Time::new(7000);
+        late.text = "Late line".to_string();
+        unsorted.events.push(late);
+
+        let mut early = AssDialogue::new();
+        early.start = Time::new(1000);
+        early.end = Time::new(6000);
+        early.text = "Early spanning line".to_string();
+        unsorted.events.push(early);
+        unsorted.reindex_rows();
+
+        let res_sorted = mgr
+            .run_macro(&macro_ref, &mut unsorted, &[], None, host)
+            .expect("select-overlaps unsorted run");
+        assert_eq!(res_sorted.selected_rows, Some(vec![0]));
+    }
+
+    #[test]
+    fn moonscript_disk_scan_and_include_moon() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let inc_dir = dir.path().join("inc");
+        let auto_dir = dir.path().join("auto");
+        std::fs::create_dir_all(&inc_dir).unwrap();
+        std::fs::create_dir_all(&auto_dir).unwrap();
+
+        std::fs::write(
+            inc_dir.join("helper.moon"),
+            r#"
+export wrap_italic = (txt) ->
+    "{\\i1}#{txt}{\\i0}"
+"#,
+        )
+        .unwrap();
+
+        std::fs::write(
+            auto_dir.join("moon_macro.moon"),
+            r#"
+include "helper.moon"
+
+export script_name = "Moon Disk Macro"
+export script_description = "Tests .moon scanning and .moon include"
+
+apply_italic = (subs, sel) ->
+    for i in *sel
+        line = subs[i]
+        line.text = wrap_italic line.text
+        subs[i] = line
+    aegisub.set_undo_point "Moon Italic"
+
+aegisub.register_macro "Italicize Moon", script_description, apply_italic
+"#,
+        )
+        .unwrap();
+
+        let mut mgr = ScriptManager::new(vec![inc_dir]);
+        mgr.add_autoload_dir(&auto_dir);
+        let loaded = mgr.scan_autoload_dirs();
+        assert_eq!(loaded.len(), 1);
+        assert!(mgr.autoload.scripts()[0].is_loaded(), "err: {:?}", mgr.autoload.scripts()[0].info().error);
+
+        let mut file = make_sample_file();
+        let host = Arc::new(DefaultAutomationHost::new());
+        let res = mgr
+            .run_macro_by_command(
+                "automation/lua/moon_macro/Italicize Moon",
+                &mut file,
+                &[2],
+                Some(2),
+                host,
+            )
+            .expect("disk .moon macro should succeed");
+        assert!(!res.cancelled);
+        assert_eq!(file.events[2].text, r"{\i1}Third line{\i0}");
+        assert_eq!(res.undo_points, vec!["Moon Italic".to_string()]);
+    }
+
+    struct ProgressCancelHost {
+        ticks: Mutex<usize>,
+        events: Mutex<Vec<ProgressEvent>>,
+    }
+
+    impl AutomationHost for ProgressCancelHost {
+        fn progress_callback(&self, event: ProgressEvent) {
+            if matches!(event, ProgressEvent::Progress(_)) {
+                *self.ticks.lock() += 1;
+            }
+            self.events.lock().push(event);
+        }
+
+        fn is_progress_cancelled(&self) -> bool {
+            *self.ticks.lock() >= 5
+        }
+    }
+
+    #[test]
+    fn upstream_automation_fixtures_load_and_execute() {
+        let fixtures = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../tests/fixtures/automation");
+        let host = Arc::new(DefaultAutomationHost::new());
+
+        // 1. hello-world.lua
+        {
+            let script = LuaScript::from_file(fixtures.join("hello-world.lua"), Vec::new());
+            assert!(script.is_loaded(), "hello-world err: {:?}", script.info().error);
+            assert_eq!(script.macros()[0].name, "Hello");
+            let mut file = make_sample_file();
+            let res = script
+                .run_macro(0, &mut file, &[0], Some(0), host.clone())
+                .expect("hello-world run");
+            assert!(!res.cancelled);
+            assert_eq!(res.logs, vec!["Hello Automation 4 World!"]);
+        }
+
+        // 2. appended-lines.lua (loads cleanly; upstream 3.5.1 rejects legacy Aegisub 2.x "head" class,
+        //    and modern info/style/dialogue interleaved append groups cleanly by section)
+        {
+            let script = LuaScript::from_file(fixtures.join("appended-lines.lua"), Vec::new());
+            assert!(
+                script.is_loaded(),
+                "appended-lines err: {:?}",
+                script.info().error
+            );
+            assert_eq!(script.macros()[0].name, "TEST append lines");
+            let mut file = make_sample_file();
+            let err = script
+                .run_macro(0, &mut file, &[0], Some(0), host.clone())
+                .expect_err("legacy 'head' class is rejected matching upstream 3.5.1");
+            assert!(
+                err.to_string().contains("unknown class: head"),
+                "unexpected error: {err}"
+            );
+
+            // Verify modern section-grouped append behavior matches appended-lines.lua part 2
+            let group_test = LuaScript::from_source(
+                "append_groups.lua",
+                r#"
+function run(subs)
+    subs.deleterange(1, #subs)
+    subs[0] = { class = "info", key = "Title", value = "T" }
+    subs[0] = { class = "style", name = "Default", fontname = "Arial", fontsize = 20,
+        color1 = "&H000000&", color2 = "&H000000&", color3 = "&H000000&", color4 = "&H000000&",
+        bold = false, italic = false, underline = false, strikeout = false,
+        scale_x = 100, scale_y = 100, spacing = 0, angle = 0, borderstyle = 1,
+        outline = 0, shadow = 0, align = 2, margin_l = 0, margin_r = 0, margin_t = 0, encoding = 1 }
+    subs[0] = { class = "dialogue", comment = false, layer = 0, start_time = 0, end_time = 1000,
+        style = "Default", actor = "", margin_l = 0, margin_r = 0, margin_t = 0, effect = "", text = "Foo" }
+    subs[0] = { class = "style", name = "Alt", fontname = "Arial", fontsize = 20,
+        color1 = "&H000000&", color2 = "&H000000&", color3 = "&H000000&", color4 = "&H000000&",
+        bold = false, italic = false, underline = false, strikeout = false,
+        scale_x = 100, scale_y = 100, spacing = 0, angle = 0, borderstyle = 1,
+        outline = 0, shadow = 0, align = 2, margin_l = 0, margin_r = 0, margin_t = 0, encoding = 1 }
+    subs[0] = { class = "info", key = "ScriptType", value = "v4.00+" }
+    subs[0] = { class = "dialogue", comment = false, layer = 0, start_time = 1000, end_time = 2000,
+        style = "Default", actor = "", margin_l = 0, margin_r = 0, margin_t = 0, effect = "", text = "Bar" }
+    assert(subs[1].class == "info" and subs[2].class == "info")
+    assert(subs[3].class == "style" and subs[4].class == "style")
+    assert(subs[5].class == "dialogue" and subs[6].class == "dialogue")
+end
+aegisub.register_macro("Group Append", "", run)
+"#,
+                Vec::new(),
+            );
+            assert!(group_test.is_loaded(), "err: {:?}", group_test.info().error);
+            let mut gfile = make_sample_file();
+            group_test
+                .run_macro(0, &mut gfile, &[0], Some(0), host.clone())
+                .expect("group append succeeds");
+            assert_eq!(gfile.info.len(), 2);
+            assert_eq!(gfile.styles.len(), 2);
+            assert_eq!(gfile.events.len(), 2);
+        }
+
+        // 3. selection-set-test.lua
+        {
+            let script = LuaScript::from_file(fixtures.join("selection-set-test.lua"), Vec::new());
+            assert!(
+                script.is_loaded(),
+                "selection-set-test err: {:?}",
+                script.info().error
+            );
+            let mut file = make_sample_file();
+            let res = script
+                .run_macro(0, &mut file, &[1], Some(1), host.clone())
+                .expect("selection-set-test run");
+            assert!(!res.cancelled);
+            assert_eq!(file.events.len(), 5);
+            assert_eq!(file.events[1].text, "A4 was here!");
+            assert_eq!(res.selected_rows, Some(vec![0, 1, 2]));
+            assert_eq!(res.undo_points, vec!["Insert+select Stuff".to_string()]);
+        }
+
+        // 4. progress-reporting-test.lua (terminates cleanly via host cancellation)
+        {
+            let script =
+                LuaScript::from_file(fixtures.join("progress-reporting-test.lua"), Vec::new());
+            assert!(
+                script.is_loaded(),
+                "progress-reporting-test err: {:?}",
+                script.info().error
+            );
+            let prog_host = Arc::new(ProgressCancelHost {
+                ticks: Mutex::new(0),
+                events: Mutex::new(Vec::new()),
+            });
+            let mut file = make_sample_file();
+            let res = script
+                .run_macro(0, &mut file, &[0], Some(0), prog_host.clone())
+                .expect("progress-reporting-test run");
+            assert!(!res.cancelled);
+            assert!(*prog_host.ticks.lock() >= 5);
+            let events = prog_host.events.lock();
+            assert!(events
+                .iter()
+                .any(|e| matches!(e, ProgressEvent::Task(t) if t == "Counting up...")));
+        }
+
+        // 5. karaoke-parse-test.lua
+        {
+            let script = LuaScript::from_file(fixtures.join("karaoke-parse-test.lua"), Vec::new());
+            assert!(
+                script.is_loaded(),
+                "karaoke-parse-test err: {:?}",
+                script.info().error
+            );
+            let mut file = make_sample_file();
+            file.events.truncate(1);
+            file.events[0].text = r"{\k50}A{\k75}B".to_string();
+            file.reindex_rows();
+
+            let res = script
+                .run_macro(0, &mut file, &[0], Some(0), host.clone())
+                .expect("karaoke-parse-test run");
+            assert!(!res.cancelled);
+            assert_eq!(file.events.len(), 3);
+            assert_eq!(file.events[1].text, r"{\t(0,500,\fscx50)}A");
+            assert_eq!(file.events[2].text, r"{\t(500,1250,\fscx50)}B");
+            assert_eq!(res.undo_points, vec!["karaoke-like stuff".to_string()]);
+        }
+
+        // 6. unicode-test.lua
+        {
+            let script = LuaScript::from_file(fixtures.join("unicode-test.lua"), Vec::new());
+            assert!(
+                script.is_loaded(),
+                "unicode-test err: {:?}",
+                script.info().error
+            );
+            let mut file = make_sample_file();
+            let res = script
+                .run_macro(0, &mut file, &[0], Some(0), host.clone())
+                .expect("unicode-test run");
+            assert!(!res.cancelled);
+            let joined = res.logs.join("");
+            assert!(
+                joined.contains("Unicode length is: 17\n"),
+                "unexpected unicode logs: {joined}"
+            );
+            assert!(joined.contains("Done!"));
+        }
+
+        // 7. test-tablecopy-recursive.lua
+        {
+            let script =
+                LuaScript::from_file(fixtures.join("test-tablecopy-recursive.lua"), Vec::new());
+            assert!(
+                script.is_loaded(),
+                "test-tablecopy-recursive err: {:?}",
+                script.info().error
+            );
+            let mut file = make_sample_file();
+            let res = script
+                .run_macro(0, &mut file, &[0], Some(0), host)
+                .expect("test-tablecopy-recursive run");
+            assert!(!res.cancelled);
+            let joined = res.logs.join("");
+            assert!(joined.contains("Original table"));
+            assert!(joined.contains("Copied table"));
+            assert_eq!(joined.matches("tab.c==tab.b ? 1").count(), 2);
+            assert_eq!(joined.matches("tab.d.a == tab.d ? 1").count(), 2);
+            assert_eq!(joined.matches("tab.e == tab ? 1").count(), 2);
+        }
     }
 }

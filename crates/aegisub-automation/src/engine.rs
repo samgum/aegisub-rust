@@ -23,6 +23,7 @@ use crate::lua_assfile::{
     value_to_lua_string, LuaAssFile,
 };
 use crate::modules::{install_lua51_compat, register_preloaded_modules};
+use crate::moonscript::{compile_moonscript_to_lua, is_moonscript_path};
 use crate::types::{
     AutomationError, AutomationHost, ConfigControlKind, ConfigDialogControl, ConfigDialogSpec,
     ConfigValue, DefaultAutomationHost, DialogButton, DialogResponse, FilterFeature, MacroFeature,
@@ -232,10 +233,19 @@ impl LuaScript {
                 Arc::clone(&features),
             )?;
 
-            // 5. Strip UTF-8 BOM and execute script chunk
-            let source = strip_utf8_bom(raw_source);
+            // 5. Strip UTF-8 BOM, transpile `.moon` (MoonScript) if needed, and execute chunk
+            let clean_source = strip_utf8_bom(raw_source);
+            let lua_source: std::borrow::Cow<'_, str> = if is_moonscript_path(&filename) {
+                let compiled = compile_moonscript_to_lua(clean_source)
+                    .map_err(|e| LuaError::RuntimeError(e.to_string()))?;
+                std::borrow::Cow::Owned(compiled)
+            } else {
+                std::borrow::Cow::Borrowed(clean_source)
+            };
             let chunk_name = format!("@{}", filename.to_string_lossy());
-            lua.load(source).set_name(chunk_name.as_str()).exec()?;
+            lua.load(lua_source.as_ref())
+                .set_name(chunk_name.as_str())
+                .exec()?;
 
             Ok(())
         })();
@@ -735,6 +745,11 @@ fn execute_include(
         found
     };
 
+    let is_moon = found_path
+        .as_deref()
+        .map(is_moonscript_path)
+        .unwrap_or_else(|| is_moonscript_path(Path::new(filename)));
+
     let (source, chunk_name) = if let Some(path) = found_path {
         let content = fs::read_to_string(&path).map_err(|e| {
             LuaError::RuntimeError(format!("Error loading Lua include \"{filename}\":\n{e}"))
@@ -749,7 +764,17 @@ fn execute_include(
     };
 
     let clean = strip_utf8_bom(&source);
-    let func = lua.load(clean).set_name(chunk_name.as_str()).into_function()?;
+    let lua_source: std::borrow::Cow<'_, str> = if is_moon {
+        let compiled =
+            compile_moonscript_to_lua(clean).map_err(|e| LuaError::RuntimeError(e.to_string()))?;
+        std::borrow::Cow::Owned(compiled)
+    } else {
+        std::borrow::Cow::Borrowed(clean)
+    };
+    let func = lua
+        .load(lua_source.as_ref())
+        .set_name(chunk_name.as_str())
+        .into_function()?;
     func.call::<MultiValue>(())
 }
 

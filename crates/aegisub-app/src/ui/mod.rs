@@ -5,6 +5,7 @@ pub mod dialogs_sgmy;
 pub mod dialogs_standard;
 pub mod edit_box;
 pub mod grid;
+pub mod icons;
 pub mod preferences;
 pub mod video_box;
 

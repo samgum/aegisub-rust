@@ -4,7 +4,6 @@ version.workspace = true
 edition.workspace = true
 license.workspace = true
 repository.workspace = true
-homepage.workspace = true
 rust-version.workspace = true
 description = "Native CLI and MCP (Model Context Protocol stdio JSON-RPC 2.0) server for Aegisub (SGMY Fork v3.5.1)"
 
@@ -20,7 +19,6 @@ path = "src/main.rs"
 aegisub-core.workspace = true
 aegisub-ass.workspace = true
 aegisub-formats.workspace = true
-aegisub-tools.workspace = true
 
 clap.workspace = true
 serde.workspace = true
@@ -33,4 +31,5 @@ directories.workspace = true
 tracing.workspace = true
 
 [dev-dependencies]
+aegisub-tools.workspace = true
 tempfile.workspace = true

@@ -417,15 +417,15 @@ pub fn show_subtitle_grid(
                 };
                 painter.line_segment(
                     [rect.left_bottom(), rect.right_bottom()],
-                    Stroke::new(0.5, sep_color),
+                    Stroke::new(0.5_f32, sep_color),
                 );
 
                 // Active line border
                 if is_active {
                     painter.rect_stroke(
-                        rect.shrink(0.5),
-                        0.0,
-                        Stroke::new(1.5, Color32::from_rgb(90, 175, 255)),
+                        rect.shrink(0.5_f32),
+                        0.0_f32,
+                        Stroke::new(1.5_f32, Color32::from_rgb(90, 175, 255)),
                     );
                 }
 

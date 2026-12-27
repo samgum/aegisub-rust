@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Aegisub-Rust</string>
+    <string name="app_description">Cross-platform subtitle editor (SGMY Fork v3.5.1)</string>
+    <string name="saf_open_subtitle_title">Open Subtitle File</string>
+    <string name="saf_save_subtitle_title">Save Subtitle File</string>
+    <string name="saf_open_media_title">Open Video or Audio File</string>
+    <string name="saf_permission_denied">Unable to access the selected document.</string>
+    <string name="saf_copy_failed">Failed to prepare document for editing.</string>
+    <string name="saf_write_failed">Failed to save changes back to the selected document.</string>
+    <string name="collab_link_received">Collaboration session link received.</string>
+</resources>

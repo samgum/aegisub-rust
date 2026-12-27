@@ -4,7 +4,6 @@ version.workspace = true
 edition.workspace = true
 license.workspace = true
 repository.workspace = true
-homepage.workspace = true
 description = "Cross-platform audio decoding, playback, DSP, rendering, timing, and chunking for aegisub-rust"
 rust-version.workspace = true
 

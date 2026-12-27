@@ -23,6 +23,7 @@ use egui::text::LayoutJob;
 use egui::{Color32, FontId, RichText, Stroke, TextFormat, Ui};
 
 use crate::ui::grid::compute_cps;
+use crate::ui::icons::IconCache;
 
 /// Persistent UI state for [`show_edit_box`].
 #[derive(Debug, Clone)]
@@ -157,7 +158,7 @@ pub fn syntax_style_format(style: SyntaxStyle, dark_mode: bool, font_size: f32) 
         SyntaxStyle::Error => (
             mono,
             Color32::from_rgb(255, 85, 85),
-            Stroke::new(1.5, Color32::from_rgb(255, 70, 70)),
+            Stroke::new(1.5_f32, Color32::from_rgb(255, 70, 70)),
         ),
         SyntaxStyle::Parameter => (
             mono,
@@ -202,7 +203,7 @@ pub fn syntax_style_format(style: SyntaxStyle, dark_mode: bool, font_size: f32) 
             } else {
                 Color32::from_rgb(190, 20, 20)
             },
-            Stroke::new(1.5, Color32::from_rgb(230, 60, 60)),
+            Stroke::new(1.5_f32, Color32::from_rgb(230, 60, 60)),
         ),
     };
 
@@ -271,6 +272,7 @@ pub fn show_edit_box(
     ui: &mut Ui,
     ctx: &mut AppContext,
     state: &mut EditBoxState,
+    icons: &mut IconCache,
     touch_friendly: bool,
 ) -> Option<String> {
     let mut triggered_cmd: Option<String> = None;
@@ -495,43 +497,26 @@ pub fn show_edit_box(
 
     // Row 3: Quick format buttons + Show Original + AI Grammar Analysis
     ui.horizontal_wrapped(|ui| {
-        let btn_h = if touch_friendly { 28.0 } else { 20.0 };
-        let quick = |ui: &mut Ui, label: &str, tip: &str| -> bool {
-            ui.add_sized(egui::vec2(26.0, btn_h), egui::Button::new(label))
-                .on_hover_text(tip)
+        let btn_h = if touch_friendly { 28.0_f32 } else { 22.0_f32 };
+        let btn_sz = egui::vec2(26.0_f32, btn_h);
+        let quick_buttons: &[(&str, &str, &str)] = &[
+            ("edit/style/bold", "B", "Bold (\\b)"),
+            ("edit/style/italic", "I", "Italic (\\i)"),
+            ("edit/style/underline", "U", "Underline (\\u)"),
+            ("edit/style/strikeout", "S", "Strikeout (\\s)"),
+            ("edit/font", "Font", "Select font (\\fn)"),
+            ("edit/color/primary", "1c", "Primary Color (\\1c)"),
+            ("edit/color/secondary", "2c", "Secondary Color (\\2c)"),
+            ("edit/color/outline", "3c", "Outline Color (\\3c)"),
+            ("edit/color/shadow", "4c", "Shadow Color (\\4c)"),
+        ];
+        for &(cmd, fallback, tip) in quick_buttons {
+            if icons
+                .icon_button(ui, cmd, fallback, tip, true, false, btn_sz)
                 .clicked()
-        };
-
-        if quick(ui, "B", "Bold (\\b)") {
-            triggered_cmd = Some("edit/style/bold".to_string());
-        }
-        if quick(ui, "I", "Italic (\\i)") {
-            triggered_cmd = Some("edit/style/italic".to_string());
-        }
-        if quick(ui, "U", "Underline (\\u)") {
-            triggered_cmd = Some("edit/style/underline".to_string());
-        }
-        if quick(ui, "S", "Strikeout (\\s)") {
-            triggered_cmd = Some("edit/style/strikeout".to_string());
-        }
-        if ui
-            .button("Font")
-            .on_hover_text("Select font (\\fn)")
-            .clicked()
-        {
-            triggered_cmd = Some("edit/font".to_string());
-        }
-        if quick(ui, "1c", "Primary Color (\\1c)") {
-            triggered_cmd = Some("edit/color/primary".to_string());
-        }
-        if quick(ui, "2c", "Secondary Color (\\2c)") {
-            triggered_cmd = Some("edit/color/secondary".to_string());
-        }
-        if quick(ui, "3c", "Outline Color (\\3c)") {
-            triggered_cmd = Some("edit/color/outline".to_string());
-        }
-        if quick(ui, "4c", "Shadow Color (\\4c)") {
-            triggered_cmd = Some("edit/color/shadow".to_string());
+            {
+                triggered_cmd = Some(cmd.to_string());
+            }
         }
         if ui
             .button("Next ↵")

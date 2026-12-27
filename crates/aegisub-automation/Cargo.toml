@@ -4,7 +4,6 @@ version.workspace = true
 edition.workspace = true
 license.workspace = true
 repository.workspace = true
-homepage.workspace = true
 rust-version.workspace = true
 description = "Automation 4 Lua 5.4 scripting engine, LuaAssFile bridge, preloaded modules, and script manager for aegisub-rust"
 

@@ -19,6 +19,7 @@ use egui::{
 };
 
 use crate::ui::grid::render_context_menu_entries;
+use crate::ui::icons::IconCache;
 
 /// Cached rendering state for [`show_video_box`].
 #[derive(Default)]
@@ -309,7 +310,7 @@ pub fn paint_visual_overlays(
                 fill,
             } => {
                 let c = to_pos(*center);
-                let st = Stroke::new(1.5, to_egui_color(*stroke));
+                let st = Stroke::new(1.5_f32, to_egui_color(*stroke));
                 let segments = 32usize;
                 let a0 = start_deg.to_radians();
                 let a1 = end_deg.to_radians();
@@ -347,7 +348,7 @@ pub fn paint_visual_overlays(
             } => {
                 let pts = vec![to_pos(*p1), to_pos(*p2), to_pos(*p3)];
                 let fill_c = fill.map(to_egui_color).unwrap_or(Color32::TRANSPARENT);
-                let st = Stroke::new(1.5, to_egui_color(*stroke));
+                let st = Stroke::new(1.5_f32, to_egui_color(*stroke));
                 painter.add(Shape::convex_polygon(pts, fill_c, st));
             }
             VisualOverlayDraw::Rect {
@@ -389,7 +390,7 @@ pub fn paint_visual_overlays(
                     let a = (alpha.clamp(0.0, 1.0) * 200.0) as u8;
                     painter.line_segment(
                         [to_pos(s), to_pos(e)],
-                        Stroke::new(1.0, Color32::from_rgba_unmultiplied(120, 190, 255, a)),
+                        Stroke::new(1.0_f32, Color32::from_rgba_unmultiplied(120, 190, 255, a)),
                     );
                 }
                 let axis_colors = [
@@ -399,7 +400,7 @@ pub fn paint_visual_overlays(
                 ];
                 for (i, &(s, e)) in axes.iter().enumerate() {
                     let c = axis_colors[i % axis_colors.len()];
-                    painter.line_segment([to_pos(s), to_pos(e)], Stroke::new(2.0, c));
+                    painter.line_segment([to_pos(s), to_pos(e)], Stroke::new(2.0_f32, c));
                 }
             }
             VisualOverlayDraw::ClipShade {
@@ -419,7 +420,7 @@ pub fn paint_visual_overlays(
                     for poly in polygons {
                         if poly.len() >= 3 {
                             let pts: Vec<Pos2> = poly.iter().map(|&p| to_pos(p)).collect();
-                            let outline = Stroke::new(1.5, Color32::from_rgb(255, 200, 70));
+                            let outline = Stroke::new(1.5_f32, Color32::from_rgb(255, 200, 70));
                             if *inverse {
                                 painter.add(Shape::convex_polygon(pts, shade, outline));
                             } else {
@@ -445,17 +446,10 @@ pub fn show_video_box(
     registry: &CommandRegistry,
     menus: &MenuConfig,
     state: &mut VideoBoxState,
+    icons: &mut IconCache,
     touch_friendly: bool,
 ) -> Option<String> {
     let mut triggered_cmd: Option<String> = None;
-
-    // Advance video playback if playing
-    if ctx.video.is_playing() {
-        if ctx.video.tick().is_some() {
-            ctx.sync_audio_keyframes_and_video_pos();
-        }
-        ui.ctx().request_repaint();
-    }
 
     if !ctx.video.is_loaded() {
         ui.vertical_centered(|ui| {
@@ -490,15 +484,14 @@ pub fn show_video_box(
                 (VisualToolKind::VectorClip, "✎", "Vector Clip (\\clip drawing)", "video/tool/vector_clip"),
             ];
             let btn_sz = if touch_friendly {
-                Vec2::new(40.0, 32.0)
+                Vec2::new(40.0_f32, 32.0_f32)
             } else {
-                Vec2::new(30.0, 24.0)
+                Vec2::new(30.0_f32, 24.0_f32)
             };
             for (kind, icon, tip, cmd) in tools {
                 let selected = cur_tool == kind;
-                if ui
-                    .add_sized(btn_sz, egui::SelectableLabel::new(selected, icon))
-                    .on_hover_text(tip)
+                if icons
+                    .icon_button(ui, cmd, icon, tip, true, selected, btn_sz)
                     .clicked()
                 {
                     triggered_cmd = Some(cmd.to_string());
@@ -507,9 +500,16 @@ pub fn show_video_box(
 
             if cur_tool == VisualToolKind::Drag {
                 ui.separator();
-                if ui
-                    .add_sized(btn_sz, egui::Button::new("⇄"))
-                    .on_hover_text("Toggle \\move / \\pos on selected lines")
+                if icons
+                    .icon_button(
+                        ui,
+                        "video/tool/drag/toggle",
+                        "⇄",
+                        "Toggle \\move / \\pos on selected lines",
+                        true,
+                        false,
+                        btn_sz,
+                    )
                     .clicked()
                 {
                     let fps = ctx.active_framerate();
@@ -533,9 +533,8 @@ pub fn show_video_box(
                 ];
                 for (sub, lbl, tip, cmd) in subs {
                     let sel = cur_sub == sub;
-                    if ui
-                        .add_sized(btn_sz, egui::SelectableLabel::new(sel, lbl))
-                        .on_hover_text(tip)
+                    if icons
+                        .icon_button(ui, cmd, lbl, tip, true, sel, btn_sz)
                         .clicked()
                     {
                         triggered_cmd = Some(cmd.to_string());
@@ -630,13 +629,13 @@ pub fn show_video_box(
                 let title_safe = video_rect.shrink2(video_rect.size() * 0.10);
                 painter.rect_stroke(
                     action_safe,
-                    0.0,
-                    Stroke::new(1.0, Color32::from_rgba_unmultiplied(255, 220, 80, 160)),
+                    0.0_f32,
+                    Stroke::new(1.0_f32, Color32::from_rgba_unmultiplied(255, 220, 80, 160)),
                 );
                 painter.rect_stroke(
                     title_safe,
-                    0.0,
-                    Stroke::new(1.0, Color32::from_rgba_unmultiplied(90, 200, 255, 160)),
+                    0.0_f32,
+                    Stroke::new(1.0_f32, Color32::from_rgba_unmultiplied(90, 200, 255, 160)),
                 );
             }
 
@@ -769,7 +768,7 @@ pub fn show_video_box(
                             Pos2::new(x, slider_rect.top() + 2.0),
                             Pos2::new(x, slider_rect.bottom() - 2.0),
                         ],
-                        Stroke::new(1.5, Color32::from_rgb(240, 60, 235)),
+                        Stroke::new(1.5_f32, Color32::from_rgb(240, 60, 235)),
                     );
                 }
             }
@@ -799,21 +798,102 @@ pub fn show_video_box(
 
             // Playback controls + time/frame readout + zoom selector
             ui.horizontal_wrapped(|ui| {
-                if ui
-                    .button(if ctx.video.is_playing() { "⏸ Pause" } else { "▶ Play" })
+                let vbtn_sz = if touch_friendly {
+                    Vec2::new(30.0_f32, 28.0_f32)
+                } else {
+                    Vec2::new(24.0_f32, 22.0_f32)
+                };
+                let play_key = if ctx.video.is_playing() {
+                    "video/pause"
+                } else {
+                    "video/play"
+                };
+                let play_lbl = if ctx.video.is_playing() {
+                    "⏸ Pause"
+                } else {
+                    "▶ Play"
+                };
+                if icons
+                    .icon_button(
+                        ui,
+                        play_key,
+                        play_lbl,
+                        if ctx.video.is_playing() {
+                            "Pause video playback"
+                        } else {
+                            "Play video from current position"
+                        },
+                        true,
+                        ctx.video.is_playing(),
+                        vbtn_sz,
+                    )
                     .clicked()
                 {
-                    triggered_cmd = Some("video/play".to_string());
+                    triggered_cmd = Some(if ctx.video.is_playing() {
+                        "video/stop".to_string()
+                    } else {
+                        "video/play".to_string()
+                    });
                 }
-                if ui.button("▶ Line").clicked() {
+                if icons
+                    .icon_button(
+                        ui,
+                        "video/play/line",
+                        "▶ Line",
+                        "Play video for the active subtitle line",
+                        true,
+                        false,
+                        vbtn_sz,
+                    )
+                    .clicked()
+                {
                     triggered_cmd = Some("video/play/line".to_string());
                 }
-                if ui.button("⏹ Stop").clicked() {
+                if icons
+                    .icon_button(
+                        ui,
+                        "video/stop",
+                        "⏹ Stop",
+                        "Stop video playback",
+                        true,
+                        false,
+                        vbtn_sz,
+                    )
+                    .clicked()
+                {
                     triggered_cmd = Some("video/stop".to_string());
                 }
-                let mut autoscroll = ctx.video_autoscroll;
-                if ui.checkbox(&mut autoscroll, "Auto").changed() {
+                if icons
+                    .icon_button(
+                        ui,
+                        "video/opt/autoscroll",
+                        "Auto",
+                        "Toggle auto-seeking video to selected subtitle line",
+                        true,
+                        ctx.video_autoscroll,
+                        vbtn_sz,
+                    )
+                    .clicked()
+                {
                     triggered_cmd = Some("video/opt/autoscroll".to_string());
+                }
+                if icons
+                    .icon_button(
+                        ui,
+                        "video/detach",
+                        "Detach",
+                        if ctx.video_detached {
+                            "Re-attach video to main window"
+                        } else {
+                            "Detach video into separate window"
+                        },
+                        true,
+                        ctx.video_detached,
+                        vbtn_sz,
+                    )
+                    .clicked()
+                {
+                    triggered_cmd = Some("video/detach".to_string());
                 }
 
                 let time_str = Time::new(time_ms).ass_formatted(true);

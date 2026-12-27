@@ -18,18 +18,16 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{mpsc, Arc};
 
 use aegisub_ai::{
-    audio_timing_presets, get_session_api_key, provider_presets, set_session_api_key, AiClient,
-    AlignedLine, AnalysisConfig, AudioEngineKind, ChunkSpan, GrammarAnalysisService, ReviewConfig,
-    ReviewItem, ReviewService, ReviewSuggestion, TimingConfig, TimingOutputMode, TimingRangeMode,
-    TimingService, TimingTaskMode, TranslateConfig, TranslateDomain, TranslateItem,
-    TranslateOutputMode, TranslateReport, TranslateService, REVIEW_LANGUAGES, SOURCE_LANGUAGES,
+    audio_timing_presets, get_session_api_key, provider_presets, set_session_api_key, AlignedLine,
+    AnalysisConfig, AudioEngineKind, ReviewConfig, ReviewItem, ReviewSuggestion, TimingConfig,
+    TimingOutputMode, TimingRangeMode, TimingTaskMode, TranslateConfig, TranslateDomain,
+    TranslateItem, TranslateOutputMode, TranslateReport, REVIEW_LANGUAGES, SOURCE_LANGUAGES,
     TARGET_LANGUAGES, TIMING_LANGUAGES,
 };
-use aegisub_ass::{AssDialogue, AssFile, CommitType, SelectionController, SubsController};
-use aegisub_audio::{extract_mono_16k_wav, plan_silence_aware_chunks};
+use aegisub_ass::{AssDialogue, AssFile, CommitType};
 use aegisub_collab::{
-    parse_sync_target, CollabController, DialogueSnapshot, DocumentShadow, Role, RoomPolicy,
-    SyncTargetKind, DEFAULT_LAN_PORT,
+    build_lan_ws_uri, parse_sync_target, CollabController, DialogueSnapshot, DocumentShadow, Role,
+    RoomPolicy, SyncTargetKind, DEFAULT_LAN_PORT,
 };
 use aegisub_commands::AppContext;
 use aegisub_core::Time;
@@ -41,28 +39,21 @@ use aegisub_tools::{
     convert_chinese_subtitles, extract_kanji_terms, fix_common_errors, generate_lyric_scroll,
     linear_time_transform, remove_blank_lines, repair_lrc_syntax, scan_lrc_timing_issues,
     split_bilingual_lrc, stitch_timings, timestamp_safe_case_convert, word_to_line_lrc,
-    BilingualSplitMode, CaseMode, ChineseConvertConfig, ChineseConvertDirection,
-    ControlBridgeConfig, ControlBridgeServer, DefaultBridgeState, FixCommonErrorsConfig,
-    FuriganaConfig, FuriganaPosition, FuriganaReadingsStore, KanaMode, LyricScrollAlignment,
-    LyricScrollConfig, LyricScrollLanguageMode, LyricScrollResolutionPreset, LyricScrollScope,
+    BilingualSplitMode, BridgeAiConfig, CaseMode, ChineseConvertConfig, ChineseConvertDirection,
+    ControlBridgeConfig, ControlBridgeServer, FixCommonErrorsConfig, FuriganaConfig,
+    FuriganaPosition, FuriganaReadingsStore, KanaMode, LyricScrollAlignment, LyricScrollConfig,
+    LyricScrollLanguageMode, LyricScrollResolutionPreset, LyricScrollScope,
     LyricScrollSourceAction, PairCheckConfig, PairCheckReport, StitchAnchor, StitchConfig,
     StyleOverlapReport, TextCleanupConfig, TranslationApplyMode,
 };
-use egui::{Color32, RichText, ScrollArea, Ui};
-use parking_lot::Mutex;
+use egui::{Color32, RichText, ScrollArea};
 
+use crate::async_jobs::{
+    spawn_audio_timing, spawn_batch_review, spawn_batch_translate, spawn_fetch_models,
+    spawn_grammar_analysis, spawn_test_connection, AsyncJobResult, CollabTransportDriver,
+};
+use crate::bridge::GuiBridgeState;
 use crate::ui::native_open_file;
-
-/// Asynchronous task completion messages sent back from Tokio worker tasks to the UI thread.
-#[derive(Debug)]
-pub enum AsyncTaskResult {
-    ModelsFetched(Result<Vec<String>, String>),
-    ConnectionTested(Result<String, String>),
-    GrammarAnalyzed(Result<String, String>),
-    BatchTranslated(Result<TranslateReport, String>),
-    BatchReviewed(Result<Vec<ReviewSuggestion>, String>),
-    AudioTimed(Result<Vec<AlignedLine>, String>),
-}
 
 /// Complete state for all SGMY Fork dialogs.
 pub struct SgmyDialogsState {
@@ -335,31 +326,49 @@ impl Default for SgmyDialogsState {
 }
 
 impl SgmyDialogsState {
+    /// Snapshot current AI settings for the embedded Control Bridge `/api/status` & `/api/ai/translate`.
+    pub fn to_bridge_ai_config(&self) -> BridgeAiConfig {
+        BridgeAiConfig {
+            base_url: self.ai_base_url.clone(),
+            model: self.ai_model.clone(),
+            target_language: self.ai_target_lang.clone(),
+            temperature: self.ai_temperature,
+            max_tokens: self.ai_max_tokens,
+            thinking: self.ai_thinking,
+        }
+    }
+
     /// Handle completed background async AI results on the UI thread.
-    pub fn apply_async_result(&mut self, res: AsyncTaskResult, ctx: &mut AppContext) {
-        self.ai_busy = false;
+    pub fn apply_async_result(&mut self, res: AsyncJobResult, ctx: &mut AppContext) {
         match res {
-            AsyncTaskResult::ModelsFetched(Ok(models)) => {
+            AsyncJobResult::AiModels(Ok(models)) => {
+                self.ai_busy = false;
                 self.ai_status = format!("Fetched {} model(s).", models.len());
                 self.ai_fetched_models = models;
             }
-            AsyncTaskResult::ModelsFetched(Err(e)) => {
+            AsyncJobResult::AiModels(Err(e)) => {
+                self.ai_busy = false;
                 self.ai_status = format!("Fetch models failed: {e}");
             }
-            AsyncTaskResult::ConnectionTested(Ok(info)) => {
+            AsyncJobResult::AiTestConnection(Ok(info)) => {
+                self.ai_busy = false;
                 self.ai_status = format!("Connection OK: {info}");
             }
-            AsyncTaskResult::ConnectionTested(Err(e)) => {
+            AsyncJobResult::AiTestConnection(Err(e)) => {
+                self.ai_busy = false;
                 self.ai_status = format!("Connection failed: {e}");
             }
-            AsyncTaskResult::GrammarAnalyzed(Ok(text)) => {
+            AsyncJobResult::AiAnalysis(Ok(text)) => {
+                self.ai_busy = false;
                 self.ai_analysis_result = text;
                 self.ai_status = "Analysis complete.".to_string();
             }
-            AsyncTaskResult::GrammarAnalyzed(Err(e)) => {
+            AsyncJobResult::AiAnalysis(Err(e)) => {
+                self.ai_busy = false;
                 self.ai_status = format!("Analysis failed: {e}");
             }
-            AsyncTaskResult::BatchTranslated(Ok(report)) => {
+            AsyncJobResult::AiTranslate(Ok(report)) => {
+                self.ai_busy = false;
                 self.tr_status = format!(
                     "Translated {} line(s) in {} batch(es) (refined: {}).",
                     report.translations.len(),
@@ -369,23 +378,29 @@ impl SgmyDialogsState {
                 self.tr_last_report = Some(report);
                 ctx.set_status(&self.tr_status);
             }
-            AsyncTaskResult::BatchTranslated(Err(e)) => {
+            AsyncJobResult::AiTranslate(Err(e)) => {
+                self.ai_busy = false;
                 self.tr_status = format!("Translation failed: {e}");
             }
-            AsyncTaskResult::BatchReviewed(Ok(suggs)) => {
+            AsyncJobResult::AiReview(Ok(suggs)) => {
+                self.ai_busy = false;
                 self.rev_status = format!("Found {} proofreading suggestion(s).", suggs.len());
                 self.rev_suggestions = suggs;
             }
-            AsyncTaskResult::BatchReviewed(Err(e)) => {
+            AsyncJobResult::AiReview(Err(e)) => {
+                self.ai_busy = false;
                 self.rev_status = format!("Review failed: {e}");
             }
-            AsyncTaskResult::AudioTimed(Ok(lines)) => {
+            AsyncJobResult::AiTiming(Ok(lines)) => {
+                self.ai_busy = false;
                 self.tm_status = format!("Generated {} timed line(s). Click Apply.", lines.len());
                 self.tm_last_lines = lines;
             }
-            AsyncTaskResult::AudioTimed(Err(e)) => {
+            AsyncJobResult::AiTiming(Err(e)) => {
+                self.ai_busy = false;
                 self.tm_status = format!("AI Timing failed: {e}");
             }
+            AsyncJobResult::UpdateCheck(_) | AsyncJobResult::CollabEvent(_) => {}
         }
     }
 }
@@ -437,9 +452,11 @@ pub fn show_sgmy_dialogs(
     egui_ctx: &egui::Context,
     ctx: &mut AppContext,
     collab: &mut CollabController,
+    collab_transport: &mut CollabTransportDriver,
     bridge_server: &mut Option<ControlBridgeServer>,
+    bridge_handler: &Arc<GuiBridgeState>,
     rt: Option<&tokio::runtime::Runtime>,
-    async_tx: &mpsc::Sender<AsyncTaskResult>,
+    async_tx: &mpsc::Sender<AsyncJobResult>,
     st: &mut SgmyDialogsState,
 ) {
     ctx.collab_active = collab.is_active();
@@ -448,9 +465,9 @@ pub fn show_sgmy_dialogs(
     show_ai_translate_dialog(egui_ctx, ctx, rt, async_tx, st);
     show_ai_review_dialog(egui_ctx, ctx, rt, async_tx, st);
     show_ai_timing_dialog(egui_ctx, ctx, rt, async_tx, st);
-    show_collab_host_dialog(egui_ctx, ctx, collab, st);
-    show_collab_join_dialog(egui_ctx, ctx, collab, st);
-    show_collab_panel_dialog(egui_ctx, ctx, collab, st);
+    show_collab_host_dialog(egui_ctx, ctx, collab, collab_transport, rt, async_tx, st);
+    show_collab_join_dialog(egui_ctx, ctx, collab, collab_transport, rt, async_tx, st);
+    show_collab_panel_dialog(egui_ctx, ctx, collab, collab_transport, st);
     show_lrc_ttml_workbench(egui_ctx, ctx, st);
     show_fix_errors_dialog(egui_ctx, ctx, st);
     show_stitch_dialog(egui_ctx, ctx, st);
@@ -460,7 +477,7 @@ pub fn show_sgmy_dialogs(
     show_pair_check_dialog(egui_ctx, ctx, st);
     show_furigana_dialog(egui_ctx, ctx, st);
     show_lyric_scroll_dialog(egui_ctx, ctx, st);
-    show_control_bridge_dialog(egui_ctx, ctx, bridge_server, st);
+    show_control_bridge_dialog(egui_ctx, ctx, bridge_server, bridge_handler, st);
 }
 
 // ============================================================================
@@ -471,7 +488,7 @@ fn show_ai_settings_and_analysis(
     egui_ctx: &egui::Context,
     ctx: &mut AppContext,
     rt: Option<&tokio::runtime::Runtime>,
-    async_tx: &mpsc::Sender<AsyncTaskResult>,
+    async_tx: &mpsc::Sender<AsyncJobResult>,
     st: &mut SgmyDialogsState,
 ) {
     if st.ai_settings_open {
@@ -553,23 +570,18 @@ fn show_ai_settings_and_analysis(
                         if let Some(runtime) = rt {
                             st.ai_busy = true;
                             st.ai_status = "Fetching models...".to_string();
-                            let url = st.ai_base_url.clone();
                             let key = if st.ai_api_key_input.is_empty() {
                                 None
                             } else {
                                 Some(st.ai_api_key_input.clone())
                             };
-                            let tx = async_tx.clone();
-                            runtime.spawn(async move {
-                                let res = match AiClient::new() {
-                                    Ok(c) => c
-                                        .fetch_models(&url, key.as_deref(), 20)
-                                        .await
-                                        .map_err(|e| e.to_string()),
-                                    Err(e) => Err(e.to_string()),
-                                };
-                                let _ = tx.send(AsyncTaskResult::ModelsFetched(res));
-                            });
+                            spawn_fetch_models(
+                                runtime,
+                                async_tx.clone(),
+                                Some(egui_ctx.clone()),
+                                st.ai_base_url.clone(),
+                                key,
+                            );
                         }
                     }
                     if ui
@@ -579,24 +591,19 @@ fn show_ai_settings_and_analysis(
                         if let Some(runtime) = rt {
                             st.ai_busy = true;
                             st.ai_status = "Testing connection...".to_string();
-                            let url = st.ai_base_url.clone();
-                            let model = st.ai_model.clone();
                             let key = if st.ai_api_key_input.is_empty() {
                                 None
                             } else {
                                 Some(st.ai_api_key_input.clone())
                             };
-                            let tx = async_tx.clone();
-                            runtime.spawn(async move {
-                                let res = match AiClient::new() {
-                                    Ok(c) => c
-                                        .test_connection(&url, key.as_deref(), &model)
-                                        .await
-                                        .map_err(|e| e.to_string()),
-                                    Err(e) => Err(e.to_string()),
-                                };
-                                let _ = tx.send(AsyncTaskResult::ConnectionTested(res));
-                            });
+                            spawn_test_connection(
+                                runtime,
+                                async_tx.clone(),
+                                Some(egui_ctx.clone()),
+                                st.ai_base_url.clone(),
+                                key,
+                                st.ai_model.clone(),
+                            );
                         }
                     }
                 });
@@ -643,21 +650,14 @@ fn show_ai_settings_and_analysis(
                                 timeout_seconds: 60,
                             };
                             let cancel = Arc::clone(&st.ai_cancel);
-                            let tx = async_tx.clone();
-                            let raw = active_text.clone();
-                            runtime.spawn(async move {
-                                let res = match AiClient::new() {
-                                    Ok(c) => {
-                                        let svc = GrammarAnalysisService::new(c);
-                                        svc.analyze_raw(&cfg, &raw, Some(cancel))
-                                            .await
-                                            .map(|r| r.content)
-                                            .map_err(|e| e.to_string())
-                                    }
-                                    Err(e) => Err(e.to_string()),
-                                };
-                                let _ = tx.send(AsyncTaskResult::GrammarAnalyzed(res));
-                            });
+                            spawn_grammar_analysis(
+                                runtime,
+                                async_tx.clone(),
+                                Some(egui_ctx.clone()),
+                                cfg,
+                                active_text.clone(),
+                                cancel,
+                            );
                         }
                     }
                     if ui.button("Settings...").clicked() {
@@ -691,7 +691,7 @@ fn show_ai_translate_dialog(
     egui_ctx: &egui::Context,
     ctx: &mut AppContext,
     rt: Option<&tokio::runtime::Runtime>,
-    async_tx: &mpsc::Sender<AsyncTaskResult>,
+    async_tx: &mpsc::Sender<AsyncJobResult>,
     st: &mut SgmyDialogsState,
 ) {
     if !st.ai_translate_open {
@@ -805,17 +805,14 @@ fn show_ai_translate_dialog(
                                 timeout_seconds: 180,
                             };
                             let cancel = Arc::clone(&st.ai_cancel);
-                            let tx = async_tx.clone();
-                            runtime.spawn(async move {
-                                let res = match AiClient::new() {
-                                    Ok(c) => TranslateService::new(c)
-                                        .translate_lines(&cfg, &items, Some(cancel))
-                                        .await
-                                        .map_err(|e| e.to_string()),
-                                    Err(e) => Err(e.to_string()),
-                                };
-                                let _ = tx.send(AsyncTaskResult::BatchTranslated(res));
-                            });
+                            spawn_batch_translate(
+                                runtime,
+                                async_tx.clone(),
+                                Some(egui_ctx.clone()),
+                                cfg,
+                                items,
+                                cancel,
+                            );
                         }
                     }
                 }
@@ -885,7 +882,7 @@ fn show_ai_review_dialog(
     egui_ctx: &egui::Context,
     ctx: &mut AppContext,
     rt: Option<&tokio::runtime::Runtime>,
-    async_tx: &mpsc::Sender<AsyncTaskResult>,
+    async_tx: &mpsc::Sender<AsyncJobResult>,
     st: &mut SgmyDialogsState,
 ) {
     if !st.ai_review_open {
@@ -947,17 +944,14 @@ fn show_ai_review_dialog(
                             timeout_seconds: 180,
                         };
                         let cancel = Arc::clone(&st.ai_cancel);
-                        let tx = async_tx.clone();
-                        runtime.spawn(async move {
-                            let res = match AiClient::new() {
-                                Ok(c) => ReviewService::new(c)
-                                    .review_lines(&cfg, &items, Some(cancel))
-                                    .await
-                                    .map_err(|e| e.to_string()),
-                                Err(e) => Err(e.to_string()),
-                            };
-                            let _ = tx.send(AsyncTaskResult::BatchReviewed(res));
-                        });
+                        spawn_batch_review(
+                            runtime,
+                            async_tx.clone(),
+                            Some(egui_ctx.clone()),
+                            cfg,
+                            items,
+                            cancel,
+                        );
                     }
                 }
             });
@@ -1041,7 +1035,7 @@ fn show_ai_timing_dialog(
     egui_ctx: &egui::Context,
     ctx: &mut AppContext,
     rt: Option<&tokio::runtime::Runtime>,
-    async_tx: &mpsc::Sender<AsyncTaskResult>,
+    async_tx: &mpsc::Sender<AsyncJobResult>,
     st: &mut SgmyDialogsState,
 ) {
     if !st.ai_timing_open {
@@ -1181,48 +1175,19 @@ fn show_ai_timing_dialog(
                         let chunk_s = st.tm_chunk_seconds;
                         let win_s = st.tm_silence_window_seconds;
                         let cancel = Arc::clone(&st.ai_cancel);
-                        let tx = async_tx.clone();
-                        runtime.spawn(async move {
-                            let plan = plan_silence_aware_chunks(
-                                prov.as_ref(),
-                                r_start,
-                                r_end,
-                                chunk_s,
-                                win_s,
-                                Some(&cancel),
-                            );
-                            let mut wav_chunks = Vec::new();
-                            for c in plan {
-                                let wav = extract_mono_16k_wav(
-                                    prov.as_ref(),
-                                    c.start_ms,
-                                    c.end_ms,
-                                    Some(&cancel),
-                                );
-                                wav_chunks.push((
-                                    ChunkSpan {
-                                        start_ms: c.start_ms,
-                                        end_ms: c.end_ms,
-                                    },
-                                    wav,
-                                ));
-                            }
-                            let res = match AiClient::new() {
-                                Ok(client) => TimingService::new(client)
-                                    .align_chunks(
-                                        &cfg,
-                                        &wav_chunks,
-                                        &target_lines,
-                                        r_start,
-                                        r_end,
-                                        Some(cancel),
-                                    )
-                                    .await
-                                    .map_err(|e| e.to_string()),
-                                Err(e) => Err(e.to_string()),
-                            };
-                            let _ = tx.send(AsyncTaskResult::AudioTimed(res));
-                        });
+                        spawn_audio_timing(
+                            runtime,
+                            async_tx.clone(),
+                            Some(egui_ctx.clone()),
+                            prov,
+                            cfg,
+                            target_lines,
+                            r_start,
+                            r_end,
+                            chunk_s,
+                            win_s,
+                            cancel,
+                        );
                     }
                 }
                 if !st.tm_last_lines.is_empty() && ui.button("Apply Result").clicked() {
@@ -1297,6 +1262,9 @@ fn show_collab_host_dialog(
     egui_ctx: &egui::Context,
     ctx: &mut AppContext,
     collab: &mut CollabController,
+    collab_transport: &mut CollabTransportDriver,
+    rt: Option<&tokio::runtime::Runtime>,
+    async_tx: &mpsc::Sender<AsyncJobResult>,
     st: &mut SgmyDialogsState,
 ) {
     if !st.collab_host_open {
@@ -1370,6 +1338,20 @@ fn show_collab_host_dialog(
                 st.collab_policy.clone(),
                 shadow,
             );
+            if let Some(runtime) = rt {
+                let tok = if st.collab_relay_token.trim().is_empty() {
+                    None
+                } else {
+                    Some(st.collab_relay_token.clone())
+                };
+                collab_transport.start_ws_client(
+                    runtime,
+                    st.collab_relay_url.clone(),
+                    tok,
+                    async_tx.clone(),
+                    Some(egui_ctx.clone()),
+                );
+            }
         } else {
             collab.start_lan_host(
                 st.collab_project_name.clone(),
@@ -1378,6 +1360,14 @@ fn show_collab_host_dialog(
                 st.collab_policy.clone(),
                 shadow,
             );
+            if let Some(runtime) = rt {
+                collab_transport.start_lan_host(
+                    runtime,
+                    st.collab_lan_port,
+                    async_tx.clone(),
+                    Some(egui_ctx.clone()),
+                );
+            }
         }
         ctx.collab_active = collab.is_active();
         ctx.collab_voice_url = collab.voice_room_url();
@@ -1391,6 +1381,9 @@ fn show_collab_join_dialog(
     egui_ctx: &egui::Context,
     ctx: &mut AppContext,
     collab: &mut CollabController,
+    collab_transport: &mut CollabTransportDriver,
+    rt: Option<&tokio::runtime::Runtime>,
+    async_tx: &mpsc::Sender<AsyncJobResult>,
     st: &mut SgmyDialogsState,
 ) {
     if !st.collab_join_open {
@@ -1432,45 +1425,62 @@ fn show_collab_join_dialog(
             if parsed.invite_code.is_empty() {
                 None
             } else {
-                Some(parsed.invite_code)
+                Some(parsed.invite_code.clone())
             }
         } else {
             Some(st.collab_join_invite.trim().to_string())
         };
+        let mut ws_connect_url: Option<String> = None;
         let res = match parsed.kind {
-            SyncTargetKind::DirectWs => collab.start_lan_peer(
-                parsed.host,
-                parsed.port,
-                st.collab_nickname.clone(),
-                parsed.room_key,
-                inv,
-            ),
+            SyncTargetKind::DirectWs => {
+                ws_connect_url = Some(build_lan_ws_uri(&parsed.host, parsed.port, None));
+                collab.start_lan_peer(
+                    parsed.host,
+                    parsed.port,
+                    st.collab_nickname.clone(),
+                    parsed.room_key,
+                    inv,
+                )
+            }
             SyncTargetKind::RelayJoin
             | SyncTargetKind::RelayHostAttach
-            | SyncTargetKind::RelayInviteCode => collab.start_relay_peer(
-                if parsed.relay_url.is_empty() {
+            | SyncTargetKind::RelayInviteCode => {
+                let relay_url = if parsed.relay_url.is_empty() {
                     st.collab_relay_url.clone()
                 } else {
                     parsed.relay_url
-                },
-                parsed.room_code,
-                st.collab_nickname.clone(),
-                parsed.room_key,
-                inv,
-                if st.collab_join_pass.is_empty() {
-                    if parsed.join_pass.is_empty() {
-                        None
+                };
+                ws_connect_url = Some(relay_url.clone());
+                collab.start_relay_peer(
+                    relay_url,
+                    parsed.room_code,
+                    st.collab_nickname.clone(),
+                    parsed.room_key,
+                    inv,
+                    if st.collab_join_pass.is_empty() {
+                        if parsed.join_pass.is_empty() {
+                            None
+                        } else {
+                            Some(parsed.join_pass)
+                        }
                     } else {
-                        Some(parsed.join_pass)
-                    }
-                } else {
-                    Some(st.collab_join_pass.clone())
-                },
-            ),
+                        Some(st.collab_join_pass.clone())
+                    },
+                )
+            }
             SyncTargetKind::Invalid => Err("Invalid room code, LAN address, or share link.".into()),
         };
         match res {
             Ok(()) => {
+                if let (Some(runtime), Some(url)) = (rt, ws_connect_url) {
+                    collab_transport.start_ws_client(
+                        runtime,
+                        url,
+                        None,
+                        async_tx.clone(),
+                        Some(egui_ctx.clone()),
+                    );
+                }
                 ctx.collab_active = collab.is_active();
                 st.collab_panel_open = true;
                 st.collab_status.clear();
@@ -1486,6 +1496,7 @@ fn show_collab_panel_dialog(
     egui_ctx: &egui::Context,
     ctx: &mut AppContext,
     collab: &mut CollabController,
+    collab_transport: &mut CollabTransportDriver,
     st: &mut SgmyDialogsState,
 ) {
     if !st.collab_panel_open {
@@ -1528,6 +1539,7 @@ fn show_collab_panel_dialog(
                 }
                 if ui.small_button("Leave").clicked() {
                     collab.leave("Left by user");
+                    collab_transport.stop();
                     ctx.collab_active = false;
                 }
             });
@@ -2373,19 +2385,42 @@ fn show_lyric_scroll_dialog(
 
 fn show_control_bridge_dialog(
     egui_ctx: &egui::Context,
-    ctx: &AppContext,
+    ctx: &mut AppContext,
     bridge_server: &mut Option<ControlBridgeServer>,
+    bridge_handler: &Arc<GuiBridgeState>,
     st: &mut SgmyDialogsState,
 ) {
     if !st.control_bridge_open {
         return;
     }
     let mut open = st.control_bridge_open;
+    let mut auto_enabled = ctx
+        .options
+        .get_bool("Tool/Control Bridge/Enabled")
+        .unwrap_or(true);
+    let mut start_or_restart = false;
+    let mut stop_now = false;
+
     egui::Window::new("Control Bridge & MCP Settings")
         .open(&mut open)
-        .default_size([540.0, 360.0])
+        .default_size([540.0, 390.0])
         .show(egui_ctx, |ui| {
             ui.label("Loopback HTTP REST API (127.0.0.1) with Bearer token authentication for aegisub-cli & MCP agents.");
+            if ui
+                .checkbox(&mut auto_enabled, "Auto-start Control Bridge on launch")
+                .changed()
+            {
+                ctx.set_bool_option("Tool/Control Bridge/Enabled", auto_enabled);
+            }
+            ui.horizontal(|ui| {
+                ui.label("Preferred Port (0 = auto):");
+                if ui
+                    .add(egui::DragValue::new(&mut st.bridge_port_input).range(0..=65535))
+                    .changed()
+                {
+                    ctx.set_int_option("Tool/Control Bridge/Port", st.bridge_port_input as i64);
+                }
+            });
             ui.separator();
 
             if let Some(ref srv) = bridge_server {
@@ -2412,8 +2447,7 @@ fn show_control_bridge_dialog(
                         }
                     }
                 });
-                let mut mcp_str =
-                    serde_json::to_string_pretty(&mcp_json).unwrap_or_default();
+                let mut mcp_str = serde_json::to_string_pretty(&mcp_json).unwrap_or_default();
                 ui.label(RichText::new("MCP Configuration JSON:").strong());
                 ui.add(
                     egui::TextEdit::multiline(&mut mcp_str)
@@ -2426,38 +2460,18 @@ fn show_control_bridge_dialog(
                         ui.ctx().copy_text(mcp_str);
                         st.bridge_status = "Copied MCP JSON to clipboard.".to_string();
                     }
+                    if ui.button("Restart Control Bridge").clicked() {
+                        start_or_restart = true;
+                    }
                     if ui.button("Stop Control Bridge").clicked() {
-                        if let Some(mut s) = bridge_server.take() {
-                            s.stop();
-                        }
-                        st.bridge_status = "Control Bridge stopped.".to_string();
+                        stop_now = true;
                     }
                 });
             } else {
                 ui.label("Status: STOPPED");
-                ui.horizontal(|ui| {
-                    ui.label("Preferred Port (0 = auto):");
-                    ui.add(egui::DragValue::new(&mut st.bridge_port_input).range(0..=65535));
-                    if ui.button("Start Control Bridge").clicked() {
-                        let state = Arc::new(DefaultBridgeState::new(
-                            Arc::new(Mutex::new(SubsController::new(ctx.subs.file().clone()))),
-                            Arc::new(Mutex::new(SelectionController::new())),
-                            Arc::new(Mutex::new(None)),
-                        ));
-                        let cfg = ControlBridgeConfig {
-                            preferred_port: st.bridge_port_input,
-                            info_file_path: None,
-                        };
-                        match ControlBridgeServer::start(cfg, state) {
-                            Ok(srv) => {
-                                st.bridge_status =
-                                    format!("Started Control Bridge at {}", srv.base_url());
-                                *bridge_server = Some(srv);
-                            }
-                            Err(e) => st.bridge_status = format!("Start failed: {e}"),
-                        }
-                    }
-                });
+                if ui.button("Start Control Bridge").clicked() {
+                    start_or_restart = true;
+                }
             }
 
             if !st.bridge_status.is_empty() {
@@ -2465,5 +2479,39 @@ fn show_control_bridge_dialog(
                 ui.label(&st.bridge_status);
             }
         });
+
+    if stop_now {
+        if let Some(mut s) = bridge_server.take() {
+            s.stop();
+        }
+        st.bridge_status = "Control Bridge stopped.".to_string();
+        ctx.set_status(&st.bridge_status);
+    } else if start_or_restart {
+        if let Some(mut s) = bridge_server.take() {
+            s.stop();
+        }
+        let info_file_path = if std::env::var_os("AEGISUB_CONTROL_FILE").is_some() {
+            None
+        } else {
+            Some(ctx.paths.decode("?user/control_bridge.json"))
+        };
+        let cfg = ControlBridgeConfig {
+            preferred_port: st.bridge_port_input,
+            info_file_path,
+        };
+        let handler: Arc<dyn aegisub_tools::ControlBridgeHandler> = Arc::clone(bridge_handler);
+        match ControlBridgeServer::start(cfg, handler) {
+            Ok(srv) => {
+                st.bridge_status = format!("Control Bridge listening at {}", srv.base_url());
+                ctx.set_status(&st.bridge_status);
+                *bridge_server = Some(srv);
+            }
+            Err(e) => {
+                st.bridge_status = format!("Control Bridge start failed: {e}");
+                ctx.set_status(&st.bridge_status);
+            }
+        }
+    }
+
     st.control_bridge_open = open;
 }

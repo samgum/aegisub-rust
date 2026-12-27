@@ -1162,6 +1162,7 @@ json.dump(readings, open(sys.argv[2], "w", encoding="utf-8"), ensure_ascii=False
         return Err(e.into());
     }
 
+    #[allow(unused_mut)]
     let mut interpreters: Vec<(&str, Vec<&str>)> = vec![("python", vec![]), ("python3", vec![])];
     #[cfg(target_os = "windows")]
     interpreters.push(("py", vec!["-3"]));

@@ -4,7 +4,6 @@ version.workspace = true
 edition.workspace = true
 license.workspace = true
 repository.workspace = true
-homepage.workspace = true
 rust-version.workspace = true
 description = "SGMY Fork and standard Aegisub subtitle timing, text, furigana, lyric scroll, LRC/TTML workbench, spellchecker, and local Control Bridge tools"
 

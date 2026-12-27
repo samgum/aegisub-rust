@@ -14,8 +14,8 @@ use crate::types::{
     MacroRunResult, Result,
 };
 
-/// Embedded default upstream Automation 4 autoload `.lua` scripts (works on every platform
-/// including Android without requiring external filesystem assets).
+/// Embedded default upstream Automation 4 autoload `.lua` and `.moon` scripts (works on every
+/// platform including Android without requiring external filesystem assets).
 pub const BUNDLED_AUTOLOAD_SCRIPTS: &[(&str, &str)] = &[
     (
         "cleantags-autoload.lua",
@@ -36,6 +36,10 @@ pub const BUNDLED_AUTOLOAD_SCRIPTS: &[(&str, &str)] = &[
     (
         "macro-2-mkfullwitdh.lua",
         include_str!("../../../assets/automation/autoload/macro-2-mkfullwitdh.lua"),
+    ),
+    (
+        "select-overlaps.moon",
+        include_str!("../../../assets/automation/autoload/select-overlaps.moon"),
     ),
     (
         "strip-tags.lua",
@@ -131,27 +135,27 @@ impl AutoloadScriptManager {
         }
     }
 
-    /// Scan all configured `autoload_dirs` for `.lua` scripts (sorted deterministically by filename)
-    /// and load any that are not yet present.
+    /// Scan all configured `autoload_dirs` for `.lua` and `.moon` scripts (sorted
+    /// deterministically by filename) and load any that are not yet present.
     pub fn scan_dirs(&mut self) -> Vec<PathBuf> {
         let mut loaded_paths = Vec::new();
         for dir in &self.autoload_dirs {
             let Ok(entries) = fs::read_dir(dir) else {
                 continue;
             };
-            let mut lua_files: Vec<PathBuf> = entries
+            let mut script_files: Vec<PathBuf> = entries
                 .flatten()
                 .map(|e| e.path())
                 .filter(|p| {
                     p.is_file()
-                        && p.extension()
-                            .and_then(|ext| ext.to_str())
-                            .is_some_and(|ext| ext.eq_ignore_ascii_case("lua"))
+                        && p.extension().and_then(|ext| ext.to_str()).is_some_and(|ext| {
+                            ext.eq_ignore_ascii_case("lua") || ext.eq_ignore_ascii_case("moon")
+                        })
                 })
                 .collect();
-            lua_files.sort();
+            script_files.sort();
 
-            for path in lua_files {
+            for path in script_files {
                 if self.scripts.iter().any(|s| s.info().filename == path) {
                     continue;
                 }

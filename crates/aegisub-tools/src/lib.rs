@@ -462,7 +462,7 @@ mod tests {
             vec!["日本語".to_string(), "漢字".to_string()]
         );
 
-        let mut store = FuriganaReadingsStore::parse_text("1#1 日本語=にほんご\n漢字=かんじ\n");
+        let store = FuriganaReadingsStore::parse_text("1#1 日本語=にほんご\n漢字=かんじ\n");
         assert_eq!(store.lookup(1, 1, "日本語"), Some("にほんご"));
         assert_eq!(store.lookup(2, 1, "漢字"), Some("かんじ"));
 

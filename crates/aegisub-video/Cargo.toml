@@ -4,7 +4,6 @@ version.workspace = true
 edition.workspace = true
 license.workspace = true
 repository.workspace = true
-homepage.workspace = true
 description = "Video providers, HDR10/HLG CPU tonemapper, video controller, and 7 visual typesetting tools for aegisub-rust"
 rust-version.workspace = true
 

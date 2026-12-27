@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+
+    <!-- Deep midnight navy backdrop -->
+    <path
+        android:fillColor="#0F172A"
+        android:pathData="M0,0 H108 V108 H0 Z" />
+
+    <!-- Subtle slate diagonal facet -->
+    <path
+        android:fillColor="#1E293B"
+        android:pathData="M0,70 L108,30 L108,108 L0,108 Z" />
+
+    <!-- Subtle royal-blue highlight wedge -->
+    <path
+        android:fillAlpha="0.30"
+        android:fillColor="#2563EB"
+        android:pathData="M34,0 L108,0 L108,58 Z" />
+
+    <!-- Subtle waveform / timeline ticks along lower edge -->
+    <path
+        android:fillAlpha="0.35"
+        android:fillColor="#38BDF8"
+        android:pathData="M14,90 H18 V96 H14 Z M22,87 H26 V96 H22 Z M30,91 H34 V96 H30 Z M38,86 H42 V96 H38 Z M46,89 H50 V96 H46 Z M54,85 H58 V96 H54 Z M62,89 H66 V96 H62 Z M70,86 H74 V96 H70 Z M78,91 H82 V96 H78 Z M86,88 H90 V96 H86 Z" />
+</vector>

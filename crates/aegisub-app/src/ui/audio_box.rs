@@ -17,6 +17,7 @@ use egui::{
 };
 
 use crate::ui::color_to_egui_opaque;
+use crate::ui::icons::IconCache;
 
 /// Persistent UI & renderer state for [`show_audio_box`].
 pub struct AudioBoxState {
@@ -32,6 +33,7 @@ pub struct AudioBoxState {
     pub attached_provider_ptr: usize,
     pub last_render_key: (i32, usize, usize, i32, i32, bool, bool, i32),
     pub split_char_idx: usize,
+    pub playback_pos_ms: Option<i64>,
 }
 
 impl Default for AudioBoxState {
@@ -55,6 +57,7 @@ impl AudioBoxState {
             attached_provider_ptr: 0,
             last_render_key: (-1, 0, 0, -1, -1, false, false, -1),
             split_char_idx: 1,
+            playback_pos_ms: None,
         }
     }
 
@@ -143,17 +146,21 @@ pub fn show_audio_box(
     ui: &mut Ui,
     ctx: &mut AppContext,
     state: &mut AudioBoxState,
+    icons: &mut IconCache,
     touch_friendly: bool,
 ) -> Option<String> {
     let mut triggered_cmd: Option<String> = None;
 
     state.sync_provider(ctx);
 
-    // Poll playback cursor
-    let playback_pos_ms = ctx.audio.poll_playback();
-    if playback_pos_ms.is_some() {
-        ui.ctx().request_repaint();
-    }
+    // Use live playback cursor synced by AegisubApp::tick_playback (or poll directly if standalone)
+    let playback_pos_ms = state.playback_pos_ms.or_else(|| {
+        if ctx.audio.is_playing() {
+            ctx.audio.poll_playback()
+        } else {
+            None
+        }
+    });
 
     if ctx.audio.provider().is_none() {
         ui.vertical_centered(|ui| {
@@ -195,63 +202,122 @@ pub fn show_audio_box(
         state.scroll_px = ctx.audio_scroll_offset_px.clamp(0, total_px.max(0));
     }
 
-    // Audio Toolbar
+    // Audio Toolbar (crisp 16x16 bitmap icons with text fallback)
     ui.horizontal_wrapped(|ui| {
-        if ui.small_button("▶ Line").clicked() {
-            triggered_cmd = Some("audio/play/selection".to_string());
-        }
-        if ui.small_button("◀ Pre").clicked() {
-            triggered_cmd = Some("audio/play/selection/before".to_string());
-        }
-        if ui.small_button("Post ▶").clicked() {
-            triggered_cmd = Some("audio/play/selection/after".to_string());
-        }
-        if ui.small_button("⏹ Stop").clicked() {
-            triggered_cmd = Some("audio/stop".to_string());
-        }
-        if ui.small_button("✓ Commit").clicked() {
-            triggered_cmd = Some("audio/commit".to_string());
-        }
-        if ui.small_button("⏴ Prev").clicked() {
-            triggered_cmd = Some("time/prev".to_string());
-        }
-        if ui.small_button("Next ⏵").clicked() {
-            triggered_cmd = Some("time/next".to_string());
-        }
-        if ui.small_button("+In").on_hover_text("Add Lead-In").clicked() {
-            triggered_cmd = Some("time/lead/in".to_string());
-        }
-        if ui.small_button("+Out").on_hover_text("Add Lead-Out").clicked() {
-            triggered_cmd = Some("time/lead/out".to_string());
+        let btn_sz = if touch_friendly {
+            Vec2::new(30.0_f32, 28.0_f32)
+        } else {
+            Vec2::new(24.0_f32, 22.0_f32)
+        };
+        let audio_actions: &[(&str, &str, &str)] = &[
+            ("time/prev", "⏴", "Previous line"),
+            ("time/next", "⏵", "Next line"),
+            ("audio/play/selection", "▶ Sel", "Play current selection"),
+            ("audio/play/line", "▶ Line", "Play current line"),
+            ("audio/stop", "⏹", "Stop playback"),
+            ("audio/play/selection/before", "◀ Pre", "Play 500ms before selection"),
+            ("audio/play/selection/after", "Post ▶", "Play 500ms after selection"),
+            ("audio/play/selection/begin", "▶|", "Play first 500ms of selection"),
+            ("audio/play/selection/end", "|▶", "Play last 500ms of selection"),
+            ("audio/play/to_end", "▶▶", "Play to end of audio"),
+            ("time/lead/in", "+In", "Add Lead-In"),
+            ("time/lead/out", "+Out", "Add Lead-Out"),
+            ("audio/commit", "✓", "Commit timing changes"),
+            ("audio/go_to", "◎", "Scroll audio display to selection"),
+        ];
+        for &(cmd, fallback, tip) in audio_actions {
+            if icons
+                .icon_button(ui, cmd, fallback, tip, true, false, btn_sz)
+                .clicked()
+            {
+                triggered_cmd = Some(cmd.to_string());
+            }
         }
 
         ui.separator();
-        if ui
-            .selectable_label(!ctx.audio_spectrum_mode, "Wave")
+        if icons
+            .icon_button(
+                ui,
+                "audio/opt/spectrum",
+                if ctx.audio_spectrum_mode { "Spec" } else { "Wave" },
+                "Toggle Spectrum / Waveform Analyzer",
+                true,
+                ctx.audio_spectrum_mode,
+                btn_sz,
+            )
             .clicked()
         {
-            triggered_cmd = Some("audio/view/waveform".to_string());
+            triggered_cmd = Some("audio/opt/spectrum".to_string());
         }
-        if ui
-            .selectable_label(ctx.audio_spectrum_mode, "Spec")
-            .clicked()
-        {
-            triggered_cmd = Some("audio/view/spectrum".to_string());
-        }
-        if ui
-            .selectable_label(ctx.karaoke_mode, "Karaoke")
+        if icons
+            .icon_button(
+                ui,
+                "audio/karaoke",
+                "Kara",
+                "Toggle Karaoke Timing Mode",
+                true,
+                ctx.karaoke_mode,
+                btn_sz,
+            )
             .clicked()
         {
             triggered_cmd = Some("audio/karaoke".to_string());
         }
-
-        let mut autocommit = ctx.audio_autocommit;
-        if ui.checkbox(&mut autocommit, "AutoCommit").changed() {
+        if icons
+            .icon_button(
+                ui,
+                "audio/opt/autocommit",
+                "AutoC",
+                "Automatically commit all timing changes",
+                true,
+                ctx.audio_autocommit,
+                btn_sz,
+            )
+            .clicked()
+        {
             triggered_cmd = Some("audio/opt/autocommit".to_string());
         }
-        let mut autoscroll = ctx.audio_autoscroll;
-        if ui.checkbox(&mut autoscroll, "AutoScroll").changed() {
+        if icons
+            .icon_button(
+                ui,
+                "audio/opt/autonext",
+                "NextC",
+                "Auto go to next line on commit",
+                true,
+                ctx.audio_autonext,
+                btn_sz,
+            )
+            .clicked()
+        {
+            triggered_cmd = Some("audio/opt/autonext".to_string());
+        }
+        if icons
+            .icon_button(
+                ui,
+                "audio/opt/autoscroll",
+                "AutoS",
+                "Auto scroll audio display to selected line",
+                true,
+                ctx.audio_autoscroll,
+                btn_sz,
+            )
+            .clicked()
+        {
             triggered_cmd = Some("audio/opt/autoscroll".to_string());
+        }
+        if icons
+            .icon_button(
+                ui,
+                "audio/opt/vertical_link",
+                "Link",
+                "Link vertical zoom and volume sliders",
+                true,
+                ctx.audio_vertical_link,
+                btn_sz,
+            )
+            .clicked()
+        {
+            triggered_cmd = Some("audio/opt/vertical_link".to_string());
         }
 
         // Playback speed selector (25%..400%)
@@ -351,7 +417,7 @@ pub fn show_audio_box(
                 MarkerKind::Seconds => {
                     painter.line_segment(
                         [Pos2::new(x, rect.top()), Pos2::new(x, rect.bottom())],
-                        Stroke::new(1.0, Color32::from_rgba_unmultiplied(c.r(), c.g(), c.b(), 80)),
+                        Stroke::new(1.0_f32, Color32::from_rgba_unmultiplied(c.r(), c.g(), c.b(), 80)),
                     );
                     let sec_txt = Time::new(m.position).ass_formatted(false);
                     painter.text(
@@ -366,30 +432,30 @@ pub fn show_audio_box(
                     let w_px = ((m.width as f64 / pixel_ms) as f32).max(2.0);
                     painter.rect_filled(
                         Rect::from_min_size(Pos2::new(x, rect.top()), Vec2::new(w_px, rect.height())),
-                        0.0,
+                        0.0_f32,
                         Color32::from_rgba_unmultiplied(255, 255, 255, 45),
                     );
                     painter.line_segment(
                         [Pos2::new(x, rect.top()), Pos2::new(x, rect.bottom())],
-                        Stroke::new(1.5, Color32::WHITE),
+                        Stroke::new(1.5_f32, Color32::WHITE),
                     );
                 }
                 MarkerKind::Keyframe => {
                     painter.line_segment(
                         [Pos2::new(x, rect.top()), Pos2::new(x, rect.bottom())],
-                        Stroke::new(1.5, c),
+                        Stroke::new(1.5_f32, c),
                     );
                 }
                 MarkerKind::InactiveLine => {
                     painter.line_segment(
                         [Pos2::new(x, rect.top()), Pos2::new(x, rect.bottom())],
-                        Stroke::new(1.0, Color32::from_rgba_unmultiplied(c.r(), c.g(), c.b(), 150)),
+                        Stroke::new(1.0_f32, Color32::from_rgba_unmultiplied(c.r(), c.g(), c.b(), 150)),
                     );
                 }
                 MarkerKind::LineStart | MarkerKind::LineEnd | MarkerKind::Syllable => {
                     painter.line_segment(
                         [Pos2::new(x, rect.top()), Pos2::new(x, rect.bottom())],
-                        Stroke::new(2.0, c),
+                        Stroke::new(2.0_f32, c),
                     );
                     // Draw triangular feet at top & bottom
                     let foot = 7.0;
@@ -461,7 +527,7 @@ pub fn show_audio_box(
             if px >= rect.left() && px <= rect.right() {
                 painter.line_segment(
                     [Pos2::new(px, rect.top()), Pos2::new(px, rect.bottom())],
-                    Stroke::new(2.0, Color32::from_rgb(255, 255, 100)),
+                    Stroke::new(2.0_f32, Color32::from_rgb(255, 255, 100)),
                 );
             }
         }

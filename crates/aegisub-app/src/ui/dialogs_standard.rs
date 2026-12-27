@@ -10,12 +10,14 @@
 
 use std::collections::BTreeSet;
 use std::path::PathBuf;
+use std::sync::mpsc;
 
 use aegisub_ass::{
     resample_resolution, AssDialogue, AssExportFilterRegistry, AssExporter, AssFile, AssStyle,
     AssStyleStorage, CommitType, ResampleARMode, ResampleSettings, SearchField, SearchSettings,
 };
 use aegisub_commands::{AppContext, CommandRegistry, TranslationAssistantOp};
+use aegisub_core::update_checker::Release;
 use aegisub_core::{
     hsl_to_rgb, hsv_to_rgb, rgb_to_hsl, rgb_to_hsv, Color, HeaderColorspace, KaraokeMatcher, Time,
     TimeMode, YCbCrMatrix, YCbCrRange,
@@ -32,6 +34,7 @@ use aegisub_tools::{
 use aegisub_video::DummyVideoProvider;
 use egui::{Color32, RichText, ScrollArea, Ui};
 
+use crate::async_jobs::{spawn_update_check, AsyncJobResult};
 use crate::ui::{
     ass_color_to_egui, native_open_file, native_pick_folder, native_save_file,
 };
@@ -180,6 +183,9 @@ pub struct StandardDialogsState {
     pub ta_translation_buf: String,
 
     pub version_check_open: bool,
+    pub version_check_busy: bool,
+    pub version_check_status: String,
+    pub version_check_release: Option<Release>,
     pub video_details_open: bool,
     pub custom_ar_open: bool,
     pub custom_ar_value: f64,
@@ -349,6 +355,9 @@ impl Default for StandardDialogsState {
             ta_translation_buf: String::new(),
 
             version_check_open: false,
+            version_check_busy: false,
+            version_check_status: String::new(),
+            version_check_release: None,
             video_details_open: false,
             custom_ar_open: false,
             custom_ar_value: 16.0 / 9.0,
@@ -361,6 +370,26 @@ impl StandardDialogsState {
         self.log_entries.push(msg.into());
         if self.log_entries.len() > 1000 {
             self.log_entries.drain(0..200);
+        }
+    }
+
+    /// Apply a completed non-blocking GitHub Releases API update check result.
+    pub fn apply_update_check_result(&mut self, res: Result<Option<Release>, String>) {
+        self.version_check_busy = false;
+        match res {
+            Ok(Some(rel)) => {
+                self.version_check_status =
+                    format!("Latest SGMY release: {} ({})", rel.name, rel.tag);
+                self.version_check_release = Some(rel);
+            }
+            Ok(None) => {
+                self.version_check_status =
+                    "You are up to date (no newer stable SGMY release published).".to_string();
+                self.version_check_release = None;
+            }
+            Err(e) => {
+                self.version_check_status = format!("Update check failed: {e}");
+            }
         }
     }
 
@@ -487,6 +516,8 @@ pub fn show_standard_dialogs(
     egui_ctx: &egui::Context,
     ctx: &mut AppContext,
     registry: &mut CommandRegistry,
+    rt: Option<&tokio::runtime::Runtime>,
+    async_tx: &mpsc::Sender<AsyncJobResult>,
     st: &mut StandardDialogsState,
 ) {
     // Sync assistant open flags back to AppContext
@@ -519,7 +550,7 @@ pub fn show_standard_dialogs(
     show_txt_import_dialog(egui_ctx, ctx, st);
     show_timing_pp_dialog(egui_ctx, ctx, st);
     show_translation_assistant_dialog(egui_ctx, ctx, st);
-    show_version_check_dialog(egui_ctx, st);
+    show_version_check_dialog(egui_ctx, rt, async_tx, st);
     show_video_details_dialog(egui_ctx, ctx, st);
     show_custom_ar_dialog(egui_ctx, ctx, st);
 }
@@ -2781,19 +2812,60 @@ fn show_translation_assistant_dialog(
     st.translation_assistant_open = open;
 }
 
-fn show_version_check_dialog(egui_ctx: &egui::Context, st: &mut StandardDialogsState) {
+fn show_version_check_dialog(
+    egui_ctx: &egui::Context,
+    rt: Option<&tokio::runtime::Runtime>,
+    async_tx: &mpsc::Sender<AsyncJobResult>,
+    st: &mut StandardDialogsState,
+) {
     if !st.version_check_open {
         return;
     }
     let mut open = st.version_check_open;
     egui::Window::new("Version Check")
         .open(&mut open)
-        .resizable(false)
+        .default_size([460.0, 260.0])
         .show(egui_ctx, |ui| {
             ui.label(RichText::new("Current Version: Aegisub-Rust 3.5.1 (SGMY Fork)").strong());
-            ui.label("You are running the latest SGMY Fork v3.5.1 pure-Rust build.");
+            ui.separator();
+            ui.horizontal(|ui| {
+                if ui
+                    .add_enabled(!st.version_check_busy, egui::Button::new("Check for Updates"))
+                    .clicked()
+                {
+                    if let Some(runtime) = rt {
+                        st.version_check_busy = true;
+                        st.version_check_status =
+                            "Checking GitHub Releases (samgum/Aegisub)...".to_string();
+                        spawn_update_check(runtime, async_tx.clone(), Some(egui_ctx.clone()));
+                    } else {
+                        st.version_check_status =
+                            "Async runtime unavailable in headless mode.".to_string();
+                    }
+                }
+                if st.version_check_busy {
+                    ui.spinner();
+                }
+            });
+
+            if !st.version_check_status.is_empty() {
+                ui.add_space(4.0);
+                ui.label(&st.version_check_status);
+            }
+
+            if let Some(ref rel) = st.version_check_release {
+                ui.separator();
+                ui.hyperlink_to(format!("Open Release: {}", rel.name), &rel.url);
+                if !rel.description.is_empty() {
+                    ScrollArea::vertical().max_height(130.0).show(ui, |ui| {
+                        ui.label(RichText::new(&rel.description).small());
+                    });
+                }
+            }
+
+            ui.separator();
             ui.hyperlink_to(
-                "View Releases on GitHub",
+                "View All Releases on GitHub",
                 "https://github.com/samgum/Aegisub/releases",
             );
         });

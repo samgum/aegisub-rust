@@ -4,7 +4,6 @@ version.workspace = true
 edition.workspace = true
 license.workspace = true
 repository.workspace = true
-homepage.workspace = true
 rust-version.workspace = true
 description = "All 12 subtitle format readers and writers (ASS, SSA, SRT, LRC, TTML, Matroska, EBU STL, MicroDVD, Encore, TranStation, TTXT, TXT) for aegisub-rust"
 

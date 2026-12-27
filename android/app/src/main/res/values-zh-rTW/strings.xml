@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Aegisub-Rust</string>
+    <string name="app_description">跨平台字幕編輯器（SGMY 分支 v3.5.1）</string>
+    <string name="saf_open_subtitle_title">開啟字幕檔案</string>
+    <string name="saf_save_subtitle_title">儲存字幕檔案</string>
+    <string name="saf_open_media_title">開啟視訊或音訊檔案</string>
+    <string name="saf_permission_denied">無法存取所選文件。</string>
+    <string name="saf_copy_failed">準備可編輯文件副本失敗。</string>
+    <string name="saf_write_failed">將變更寫回所選文件失敗。</string>
+    <string name="collab_link_received">已收到協同編輯工作階段連結。</string>
+</resources>

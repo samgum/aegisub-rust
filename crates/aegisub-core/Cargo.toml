@@ -4,7 +4,6 @@ version.workspace = true
 edition.workspace = true
 license.workspace = true
 repository.workspace = true
-homepage.workspace = true
 description = "Core library (libaegisub equivalent) for aegisub-rust"
 rust-version.workspace = true
 
@@ -15,7 +14,6 @@ thiserror.workspace = true
 once_cell.workspace = true
 parking_lot.workspace = true
 bitflags.workspace = true
-indexmap.workspace = true
 unicode-segmentation.workspace = true
 unicode-normalization.workspace = true
 regex.workspace = true

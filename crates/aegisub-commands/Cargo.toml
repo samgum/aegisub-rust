@@ -4,7 +4,6 @@ version.workspace = true
 edition.workspace = true
 license.workspace = true
 repository.workspace = true
-homepage.workspace = true
 description = "Complete command registry, AppContext, all 339 builtin Aegisub commands, embedded config/menu/toolbar/hotkey resources, and Automation 4 Lua macro integration for aegisub-rust"
 rust-version.workspace = true
 
@@ -15,7 +14,6 @@ aegisub-formats = { workspace = true }
 aegisub-audio = { workspace = true }
 aegisub-video = { workspace = true }
 aegisub-render = { workspace = true }
-aegisub-collab = { workspace = true }
 aegisub-ai = { workspace = true }
 aegisub-tools = { workspace = true }
 aegisub-i18n = { workspace = true }

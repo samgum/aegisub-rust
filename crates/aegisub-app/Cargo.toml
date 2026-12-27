@@ -4,7 +4,6 @@ version.workspace = true
 edition.workspace = true
 license.workspace = true
 repository.workspace = true
-homepage.workspace = true
 description = "Cross-platform GUI application for aegisub-rust (Windows, macOS, Linux, Android)"
 rust-version.workspace = true
 
@@ -33,7 +32,6 @@ aegisub-collab.workspace = true
 aegisub-ai.workspace = true
 aegisub-tools.workspace = true
 aegisub-i18n.workspace = true
-aegisub-automation.workspace = true
 aegisub-commands.workspace = true
 
 egui.workspace = true
@@ -41,9 +39,10 @@ eframe.workspace = true
 rfd = { workspace = true, optional = true }
 winit = { version = "0.30", default-features = false, features = ["android-game-activity"], optional = true }
 
-serde.workspace = true
 serde_json.workspace = true
 parking_lot.workspace = true
+png.workspace = true
+reqwest.workspace = true
 tokio.workspace = true
 tracing.workspace = true
 tracing-subscriber.workspace = true
