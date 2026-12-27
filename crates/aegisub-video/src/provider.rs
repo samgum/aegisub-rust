@@ -1312,7 +1312,8 @@ impl FfmpegVideoProvider {
         let probe = parse_ffprobe_json(&json_str, preferred_video_track)?;
 
         let keyframes = if scan_keyframes {
-            Self::probe_keyframes(ffprobe_bin, &path_buf, probe.video_stream_index)
+            Self::probe_keyframes(ffprobe_bin, &path_buf, &probe.video_stream_index.to_string(),
+                &std::sync::atomic::AtomicBool::new(false))
                 .unwrap_or_default()
         } else {
             Vec::new()
@@ -1360,36 +1361,53 @@ impl FfmpegVideoProvider {
         })
     }
 
+    /// Scan the first video stream, as selected by the default desktop opener.
+    pub fn scan_default_keyframes(
+        path: &Path,
+        cancel: &std::sync::atomic::AtomicBool,
+    ) -> Result<Vec<i32>> {
+        Self::probe_keyframes("ffprobe", path, "v:0", cancel)
+    }
+
     fn probe_keyframes(
         ffprobe_bin: &str,
         path: &Path,
-        video_stream_index: usize,
+        stream: &str,
+        cancel: &std::sync::atomic::AtomicBool,
     ) -> Result<Vec<i32>> {
-
-        let out = decoder_command(ffprobe_bin)
-            .args([
-                "-v",
-                "error",
-                "-select_streams",
-                &video_stream_index.to_string(),
-                "-show_entries",
-                "packet=flags",
-                "-of",
-                "csv=p=0",
-            ])
+        use std::io::{BufRead, BufReader};
+        use std::process::Stdio;
+        use std::sync::atomic::Ordering;
+        let mut child = decoder_command(ffprobe_bin)
+            .args(["-v", "error", "-select_streams", stream, "-show_entries",
+                   "packet=pts,flags", "-of", "csv=p=0"])
             .arg(path)
-            .output()?;
-        if !out.status.success() {
+            .stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::null()).spawn()?;
+        let mut packets = Vec::new();
+        let mut complete_pts = true;
+        let pipe = child.stdout.take().expect("piped ffprobe output");
+        for line in BufReader::new(pipe).lines() {
+            if cancel.load(Ordering::Acquire) || line.is_err() {
+                let _ = child.kill();
+                let _ = child.wait();
+                return Ok(Vec::new());
+            }
+            let line = line?;
+            let Some((time, flags)) = line.split_once(',') else { continue };
+            let pts = time.parse::<i64>().ok();
+            complete_pts &= pts.is_some();
+            packets.push((pts.unwrap_or_default(), flags.starts_with('K')));
+        }
+        if !child.wait()?.success() || cancel.load(Ordering::Acquire) {
             return Ok(Vec::new());
         }
-        let text = String::from_utf8_lossy(&out.stdout);
-        let mut keyframes = Vec::new();
-        for (idx, line) in text.lines().enumerate() {
-            if line.trim_start().starts_with('K') {
-                keyframes.push(idx as i32);
-            }
+        // B-frames arrive in decode order; subtitle markers use presentation order.
+        if complete_pts {
+            packets.sort_by_key(|p| p.0);
         }
-        Ok(keyframes)
+        Ok(packets.into_iter().enumerate()
+            .filter_map(|(n, (_, key))| key.then_some(n as i32))
+            .collect())
     }
 
     fn start_decoder(&self, start: i32, format: &str) -> Result<DecodePipe> {

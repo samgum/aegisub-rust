@@ -796,7 +796,16 @@ fn exec_file_open(ctx: &mut AppContext, body: &Value) -> Value {
         return make_error(format!("File does not exist: {path_str}"));
     }
 
-    match ctx.load_subtitles(&path, None) {
+    // Use the same media routes as dropping a file onto the editor.
+    let extension = path.extension().and_then(|s|s.to_str()).unwrap_or_default().to_ascii_lowercase();
+    let result = match extension.as_str() {
+        "mp4" | "m4v" | "avi" | "mov" | "flv" | "webm" | "y4m" | "ts" | "m2ts" => ctx.load_video(path_str),
+        "mkv" if json_str(body, "kind", "video") != "subtitles" => ctx.load_video(path_str),
+        "wav" | "w64" | "flac" | "mp3" | "aac" | "m4a" | "ogg" | "opus" => ctx.load_audio(path_str),
+        _ if ctx.subs.is_modified() => return make_error("Save the current document before opening another subtitle file."),
+        _ => ctx.load_subtitles(&path, None),
+    };
+    match result {
         Ok(()) => json!({
             "ok": true,
             "path": path.to_string_lossy(),
@@ -903,7 +912,7 @@ fn exec_video_seek(ctx: &mut AppContext, body: &Value) -> Value {
     } else {
         return make_error("Provide 'frame' or 'time_ms'.");
     }
-    ctx.sync_audio_keyframes_and_video_pos();
+    ctx.sync_video_position();
 
     let cur = ctx.video.frame_n();
     json!({
@@ -930,7 +939,7 @@ fn exec_video_capture(ctx: &mut AppContext, body: &Value) -> Value {
     } else if has_time {
         ctx.video.jump_to_time(req_time, TimeMode::Exact);
     }
-    ctx.sync_audio_keyframes_and_video_pos();
+    ctx.sync_video_position();
 
     let cur_frame = ctx.video.frame_n();
     let cur_ms = ctx.video.time_at_frame(cur_frame, TimeMode::Exact);
@@ -1014,7 +1023,10 @@ fn exec_ai_translate_prepare(
     } else {
         model_raw
     });
-    let session_key = get_session_api_key();
+    // A caller selecting a different destination must supply its own credentials.
+    let session_key = if base_url.trim_end_matches('/') == defaults.base_url.trim_end_matches('/') {
+        get_session_api_key()
+    } else { String::new() };
     let api_key = body
         .get("api_key")
         .and_then(Value::as_str)
@@ -1100,6 +1112,10 @@ fn exec_ai_translate_apply(
 ) -> Value {
     let by_id: BTreeMap<i64, &TranslatedLine> = translations.iter().map(|t| (t.id, t)).collect();
 
+    if !translations.iter().all(|item| ctx.subs.file().events.iter().any(|line|
+        line.id as i64 == item.id && line.text == item.original_raw)) {
+        return make_error("Subtitle text changed during translation. Refresh the selection and retry.");
+    }
     let mut applied = 0usize;
     let is_dual = output_mode == TranslateOutputMode::DualTrack;
 

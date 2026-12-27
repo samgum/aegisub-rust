@@ -126,4 +126,5 @@ class MainActivity : GameActivity() {
     fun audioGetPlaybackHeadPosition() = audio.getPlaybackHeadPosition()
 
     fun openVideo(path: String): VideoDecoder = VideoDecoder(path)
+    fun keyframes(path: String): IntArray = VideoDecoder.keyframes(path)
 }

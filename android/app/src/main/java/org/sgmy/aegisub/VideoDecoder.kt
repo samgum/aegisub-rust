@@ -11,6 +11,40 @@ import kotlin.math.roundToInt
 
 /** Native Android video preview. Rust's AsyncVideoProvider owns this instance. */
 class VideoDecoder(path: String) {
+    companion object {
+        /** The Rust worker owns a separate extractor so scrubbing stays interactive. */
+        fun keyframes(path: String): IntArray {
+            val media = MediaExtractor()
+            try {
+                media.setDataSource(path)
+                val stream = (0 until media.trackCount).firstOrNull {
+                    media.getTrackFormat(it).getString(MediaFormat.KEY_MIME)?.startsWith("video/") == true
+                } ?: return intArrayOf()
+                media.selectTrack(stream)
+                var samples = LongArray(4096)
+                var count = 0
+                var syncCount = 0
+                while (media.sampleTrackIndex >= 0) {
+                    if (count == samples.size) samples = samples.copyOf(count * 2)
+                    val sync = media.sampleFlags and MediaExtractor.SAMPLE_FLAG_SYNC != 0
+                    if (sync) syncCount++
+                    // Preserve the sync bit while ordering by presentation timestamp.
+                    samples[count++] = (media.sampleTime shl 1) or (if (sync) 1L else 0L)
+                    if (!media.advance()) break
+                }
+                java.util.Arrays.sort(samples, 0, count)
+                val keys = IntArray(syncCount)
+                var next = 0
+                for (i in 0 until count) {
+                    if (samples[i] and 1L != 0L) keys[next++] = i
+                }
+                return keys
+            } finally {
+                media.release()
+            }
+        }
+    }
+
     private val reader = MediaMetadataRetriever()
     private val width: Int
     private val height: Int

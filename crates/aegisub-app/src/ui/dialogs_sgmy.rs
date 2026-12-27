@@ -834,6 +834,11 @@ fn show_ai_translate_dialog(
 
     if do_apply {
         if let Some(ref rep) = st.tr_last_report {
+            if !rep.translations.iter().all(|item| ctx.subs.file().events.iter().any(|line|
+                line.id as i64 == item.id && line.text == item.original_raw)) {
+                st.tr_status = tr("The source changed. Translate again before applying.");
+                return;
+            }
             let mut applied = 0usize;
             if st.tr_output_mode == TranslateOutputMode::DualTrack {
                 let mut extras = Vec::new();

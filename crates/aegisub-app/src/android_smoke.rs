@@ -132,17 +132,19 @@ pub(crate) fn update(app: &mut AegisubAppState) {
                 *phase = Phase::Video;
             }
             Phase::Video
-                if app
-                    .ctx
-                    .video
-                    .async_provider()
-                    .and_then(|p| p.latest_frame())
-                    .is_some_and(|(_, frame)| {
-                        frame.width == 640
-                            && frame.height == 360
-                            && frame.data.chunks_exact(4).any(|p| p[0] != p[2])
-                    }) =>
+                if app.ctx.keyframes.first() == Some(&0)
+                    && app
+                        .ctx
+                        .video
+                        .async_provider()
+                        .and_then(|p| p.latest_frame())
+                        .is_some_and(|(_, frame)| {
+                            frame.width == 640
+                                && frame.height == 360
+                                && frame.data.chunks_exact(4).any(|p| p[0] != p[2])
+                        }) =>
             {
+                report("KEYFRAME_INDEX");
                 report("VIDEO_FRAME");
                 *phase = Phase::Done;
             }

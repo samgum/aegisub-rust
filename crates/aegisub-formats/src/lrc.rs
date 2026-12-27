@@ -134,7 +134,7 @@ impl SubtitleFormat for LrcSubtitleFormat {
 
                 if let Some(ms) = parse_lrc_timestamp(body) {
                     timestamps.push(ms);
-                } else if body.len() >= 7 && body[..7].eq_ignore_ascii_case("offset:") {
+                } else if body.get(..7).is_some_and(|key| key.eq_ignore_ascii_case("offset:")) {
                     let mut val = body[7..].trim();
                     if let Some(stripped) = val.strip_prefix('+') {
                         val = stripped;
@@ -190,7 +190,10 @@ impl SubtitleFormat for LrcSubtitleFormat {
                 };
 
                 pending_text.push_str(&text[scan..lt]);
-                if !pending_text.is_empty() {
+                // Consecutive markers delimit a pause after the preceding word.
+                if !pending_text.is_empty()
+                    || (!syllables.is_empty() && last_syllable_ms < ms)
+                {
                     syllables.push((last_syllable_ms, std::mem::take(&mut pending_text)));
                 }
                 last_syllable_ms = ms;
@@ -237,6 +240,24 @@ impl SubtitleFormat for LrcSubtitleFormat {
             }
         }
 
+        if !meta_ti.is_empty() && !meta_ar.is_empty() {
+            target.set_script_info("Title", &format!("{meta_ar} - {meta_ti}"));
+        } else if !meta_ti.is_empty() {
+            target.set_script_info("Title", &meta_ti);
+        }
+        if !meta_ti.is_empty() {
+            target.set_script_info("LRC Title", &meta_ti);
+        }
+        if !meta_ar.is_empty() {
+            target.set_script_info("LRC Artist", &meta_ar);
+        }
+        if !meta_al.is_empty() {
+            target.set_script_info("LRC Album", &meta_al);
+        }
+        if !meta_by.is_empty() {
+            target.set_script_info("LRC By", &meta_by);
+        }
+
         if lines.is_empty() && !untimed_lines.is_empty() {
             for text in untimed_lines {
                 let mut diag = AssDialogue::new();
@@ -272,24 +293,6 @@ impl SubtitleFormat for LrcSubtitleFormat {
         lines.sort_by_key(|l| l.start_ms);
 
         let karaoke_cs = |ms: i64| (ms + 5) / 10;
-
-        if !meta_ti.is_empty() && !meta_ar.is_empty() {
-            target.set_script_info("Title", &format!("{meta_ar} - {meta_ti}"));
-        } else if !meta_ti.is_empty() {
-            target.set_script_info("Title", &meta_ti);
-        }
-        if !meta_ti.is_empty() {
-            target.set_script_info("LRC Title", &meta_ti);
-        }
-        if !meta_ar.is_empty() {
-            target.set_script_info("LRC Artist", &meta_ar);
-        }
-        if !meta_al.is_empty() {
-            target.set_script_info("LRC Album", &meta_al);
-        }
-        if !meta_by.is_empty() {
-            target.set_script_info("LRC By", &meta_by);
-        }
 
         for i in 0..lines.len() {
             let cur = &lines[i];
@@ -349,7 +352,13 @@ impl SubtitleFormat for LrcSubtitleFormat {
                     };
                     let end_cs = karaoke_cs(seg_end.clamp(seg_begin, end_ms) - cur.start_ms);
                     let dur_cs = (end_cs - elapsed_cs).max(0);
-                    out_text.push_str(&format!("{{\\kf{dur_cs}}}{syl_text}"));
+                    if syl_text.is_empty() {
+                        if dur_cs > 0 {
+                            out_text.push_str(&format!("{{\\k{dur_cs}}}"));
+                        }
+                    } else {
+                        out_text.push_str(&format!("{{\\kf{dur_cs}}}{syl_text}"));
+                    }
                     elapsed_cs += dur_cs;
                 }
                 diag.text = out_text;
@@ -413,6 +422,9 @@ impl SubtitleFormat for LrcSubtitleFormat {
                         .replace("\\h", " ");
                     let syl_end = syl.start_time as i64 + syl.duration as i64;
                     if seg.is_empty() {
+                        if any_text && syl.duration > 0 {
+                            enhanced.push_str(&format!("<{}>", format_lrc_timestamp(syl.start_time as i64)));
+                        }
                         last_end_ms = last_end_ms.max(syl_end);
                         continue;
                     }
@@ -464,8 +476,10 @@ impl SubtitleFormat for LrcSubtitleFormat {
                 next_distinct += 1;
             }
             if next_distinct == i + 1 && !wrote_karaoke && end_ms > start_ms {
+                // Explicitly end even a short gap. Otherwise the next timestamp
+                // becomes the imported end and silently extends the previous cue.
                 let need_clear = next_distinct == rows.len()
-                    || (rows[next_distinct].start.ms() as i64 - end_ms >= 3000);
+                    || i64::from(rows[next_distinct].start.ms()) > end_ms;
                 if need_clear {
                     out.push_str(&format!("[{}]\n", format_lrc_timestamp(end_ms)));
                 }

@@ -173,6 +173,14 @@ mod tests {
         ctx.load_video(&path.to_string_lossy()).unwrap();
         assert!(!loader.poll(&mut ctx));
         assert!(ctx.audio.provider().is_none());
+        let mut index = crate::media_index::MediaIndex::default();
+        let deadline = Instant::now() + Duration::from_secs(10);
+        while index.poll(&mut ctx) {
+            assert!(Instant::now() < deadline);
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        assert_eq!(ctx.keyframes.first(), Some(&0));
+        assert_eq!(ctx.video.keyframes(), ctx.keyframes.as_slice());
         ctx.set_bool_option("Video/Open Audio", true);
         ctx.load_video(&path.to_string_lossy()).unwrap();
         let deadline = Instant::now() + Duration::from_secs(10);

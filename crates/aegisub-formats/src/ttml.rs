@@ -514,7 +514,6 @@ struct TtmlAuxLine {
 struct ParagraphBuilder {
     pending_bg_prefix: String,
     pending_lead_prefix: String,
-    saw_bg: bool,
 }
 
 impl ParagraphBuilder {
@@ -550,9 +549,6 @@ impl ParagraphBuilder {
                             .get_local_attr("role")
                             .is_some_and(|r| r.starts_with("x-bg"));
                         let voice_bg = bg_voice || role_bg;
-                        if voice_bg {
-                            self.saw_bg = true;
-                        }
 
                         let mut span_text = collect_visible_text(el);
                         let span_begin = parse_ttml_time(begin_attr);
@@ -640,8 +636,11 @@ impl ParagraphBuilder {
             }
             if let Some(seg) = segments.iter_mut().rev().find(|s| s.bg == is_bg) {
                 seg.text.push_str(pending);
-            } else if !is_bg || segments.is_empty() {
+            } else if !is_bg {
                 plain.push_str(pending);
+            } else {
+                // An untimed backing voice still belongs on its own line.
+                continue;
             }
             pending.clear();
         }
@@ -673,6 +672,23 @@ fn build_karaoke_chain(segs: &[TtmlSegment], line_begin: i64, line_end: i64) -> 
         elapsed_cs += dur_cs;
     }
     out
+}
+
+fn song_part(event: &AssDialogue) -> &str {
+    event.effect.split(';').find_map(|part| part.strip_prefix("songPart:")).unwrap_or("")
+}
+
+fn has_role(event: &AssDialogue, role: &str) -> bool {
+    event.effect.split(';').any(|part| part == role)
+}
+
+fn auxiliary_role(event: &AssDialogue) -> Option<(&str, &str)> {
+    let (role, language) = event.actor.split_once(':').unwrap_or((&event.actor, ""));
+    if matches!(role, "translation" | "transliteration") && has_role(event, role) {
+        Some((role, language))
+    } else {
+        None
+    }
 }
 
 /// TTML / DFXP (`.ttml`, `.dfxp`, `.xml`) subtitle format handler.
@@ -729,6 +745,13 @@ impl SubtitleFormat for TtmlSubtitleFormat {
         {
             let mut meta_stack: Vec<&XmlElement> = vec![root];
             while let Some(cur) = meta_stack.pop() {
+                if cur.is_element("title") {
+                    let title = collect_visible_text(cur);
+                    if !title.trim().is_empty() {
+                        target.set_script_info("Title", title.trim());
+                    }
+                    continue;
+                }
                 if cur.is_element("agent") {
                     if let Some(id) = cur.get_local_attr("id") {
                         if !id.is_empty() {
@@ -843,7 +866,8 @@ impl SubtitleFormat for TtmlSubtitleFormat {
                     let mut has_karaoke = false;
                     let mut segments: Vec<TtmlSegment> = Vec::new();
                     let mut builder = ParagraphBuilder::default();
-                    builder.build(cur, &mut plain, &mut has_karaoke, &mut segments, false);
+                    let bg = cur.get_local_attr("role").is_some_and(|role| role.starts_with("x-bg"));
+                    builder.build(cur, &mut plain, &mut has_karaoke, &mut segments, bg);
                     builder.flush_trailing(&mut plain, &mut segments);
 
                     let append_aux_rows = |base: &TtmlParagraph, out: &mut Vec<TtmlParagraph>| {
@@ -912,22 +936,8 @@ impl SubtitleFormat for TtmlSubtitleFormat {
                         let (bg_segs, lead_segs): (Vec<TtmlSegment>, Vec<TtmlSegment>) =
                             para.segments.iter().cloned().partition(|s| s.bg);
 
-                        let mut lead_last_end: i64 = 0;
-                        for idx in 0..lead_segs.len() {
-                            let seg_end = if lead_segs[idx].end_ms > lead_segs[idx].begin_ms {
-                                lead_segs[idx].end_ms
-                            } else if idx + 1 < lead_segs.len() {
-                                lead_segs[idx + 1].begin_ms
-                            } else {
-                                para.end_ms
-                            };
-                            lead_last_end =
-                                lead_last_end.max(lead_segs[idx].begin_ms.max(seg_end));
-                        }
-
                         if !bg_segs.is_empty()
-                            && !lead_segs.is_empty()
-                            && bg_segs[0].begin_ms < lead_last_end
+                            && (!lead_segs.is_empty() || !plain_trimmed_left.trim().is_empty())
                         {
                             let h_begin = para.begin_ms.max(bg_segs[0].begin_ms);
                             let bg_all_have_end = bg_segs.iter().all(|s| s.end_ms > s.begin_ms);
@@ -979,12 +989,28 @@ impl SubtitleFormat for TtmlSubtitleFormat {
                             build_karaoke_chain(&para.segments, para.begin_ms, para.end_ms)
                         );
                     } else {
-                        if builder.saw_bg {
-                            para.effect = build_effect_label(&para.song_part, "x-bg");
-                        }
                         para.karaoke_text = plain_trimmed_left.to_string();
                     }
-
+                    let harmony = builder.pending_bg_prefix.trim();
+                    let mut untimed_harmony = None;
+                    if !harmony.is_empty() {
+                        if para.karaoke_text.trim().is_empty() {
+                            para.effect = build_effect_label(&para.song_part, "x-bg");
+                            para.karaoke_text = harmony.to_owned();
+                        } else {
+                            untimed_harmony = Some(TtmlParagraph {
+                                begin_ms: para.begin_ms,
+                                end_ms: para.end_ms,
+                                karaoke_text: harmony.to_owned(),
+                                has_karaoke: false,
+                                segments: Vec::new(),
+                                actor: para.actor.clone(),
+                                effect: build_effect_label(&para.song_part, "x-bg"),
+                                song_part: para.song_part.clone(),
+                                itunes_key: String::new(),
+                            });
+                        }
+                    }
                     para.karaoke_text = para.karaoke_text.trim().to_string();
                     if para.karaoke_text.is_empty() {
                         continue;
@@ -992,6 +1018,7 @@ impl SubtitleFormat for TtmlSubtitleFormat {
                     let lead_copy = para.clone();
                     paragraphs.push(para);
                     append_aux_rows(&lead_copy, &mut paragraphs);
+                    paragraphs.extend(untimed_harmony);
                     continue;
                 }
 
@@ -1039,9 +1066,24 @@ impl SubtitleFormat for TtmlSubtitleFormat {
         let mut actor_to_id: BTreeMap<String, String> = BTreeMap::new();
         let mut agents: Vec<(String, String)> = Vec::new();
 
-        for line in &src.events {
-            if line.comment {
-                continue;
+        // The importer places translated rows immediately after their lead.
+        // Group only explicitly tagged rows on the same interval and in the same
+        // section. Unmatched rows remain visible regular paragraphs.
+        let mut ordered: Vec<_> = src.events.iter()
+            .filter(|line| !line.comment && !line.get_stripped_text().trim().is_empty())
+            .collect();
+        ordered.sort_by_key(|line| line.start);
+        let mut leads = BTreeMap::new();
+        let mut auxiliary: BTreeMap<(&str, &str), Vec<(usize, String)>> = BTreeMap::new();
+        for line in ordered {
+            let key = (line.start.ms(), line.end.ms(), song_part(line));
+            if let Some(kind) = auxiliary_role(line) {
+                if let Some(&idx) = leads.get(&key) {
+                    auxiliary.entry(kind).or_default().push((idx, line.get_stripped_text()));
+                    continue;
+                }
+            } else if !has_role(line, "x-bg") {
+                leads.insert(key, rows.len() + 1);
             }
             rows.push(line);
             if !any_karaoke && has_ttml_karaoke_tag(&line.text) {
@@ -1064,7 +1106,6 @@ impl SubtitleFormat for TtmlSubtitleFormat {
             }
         }
 
-        rows.sort_by_key(|a| a.start);
 
         let mut out = String::new();
         out.push_str("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n");
@@ -1075,7 +1116,7 @@ impl SubtitleFormat for TtmlSubtitleFormat {
 
         let title = src.get_script_info("Title");
         let has_custom_title = !title.is_empty() && title != "Default Aegisub file";
-        if !agents.is_empty() || has_custom_title {
+        if !agents.is_empty() || has_custom_title || !auxiliary.is_empty() {
             out.push_str("  <head>\n");
             out.push_str("    <metadata>\n");
             if has_custom_title {
@@ -1091,20 +1132,63 @@ impl SubtitleFormat for TtmlSubtitleFormat {
                     xml_escape(name)
                 ));
             }
+            if !auxiliary.is_empty() {
+                out.push_str("      <iTunesMetadata>\n");
+                for role in ["translation", "transliteration"] {
+                    let mut opened = false;
+                    for (&(kind, lang), texts) in &auxiliary {
+                        if kind != role {
+                            continue;
+                        }
+                        if !opened {
+                            out.push_str(&format!("        <{role}s>\n"));
+                            opened = true;
+                        }
+                        let language = if lang.is_empty() {
+                            String::new()
+                        } else {
+                            format!(" xml:lang=\"{}\"", xml_escape(lang))
+                        };
+                        out.push_str(&format!("          <{role}{language}>\n"));
+                        for (idx, text) in texts {
+                            out.push_str(&format!(
+                                "            <text for=\"L{idx}\">{}</text>\n",
+                                escape_and_break_xml(text)
+                            ));
+                        }
+                        out.push_str(&format!("          </{role}>\n"));
+                    }
+                    if opened {
+                        out.push_str(&format!("        </{role}s>\n"));
+                    }
+                }
+                out.push_str("      </iTunesMetadata>\n");
+            }
             out.push_str("    </metadata>\n");
             out.push_str("  </head>\n");
         }
 
         out.push_str("  <body>\n");
-        out.push_str("    <div>\n");
-
+        let mut current_part = None;
         let mut line_idx = 0usize;
         for line in rows {
             line_idx += 1;
             let start_ms = line.start.ms() as i64;
             let end_ms = (line.end.ms() as i64).max(start_ms);
             let actor = line.actor.trim();
-            let is_bg = line.effect.contains("x-bg");
+            let is_bg = has_role(line, "x-bg");
+            let part = song_part(line);
+            if current_part != Some(part) {
+                if current_part.is_some() {
+                    out.push_str("    </div>\n");
+                }
+                if part.is_empty() {
+                    out.push_str("    <div>\n");
+                } else {
+                    out.push_str(&format!("    <div itunes:songPart=\"{}\">\n", xml_escape(part)));
+                }
+                current_part = Some(part);
+            }
 
             let mut attrs = format!(
                 "begin=\"{}\" end=\"{}\" itunes:key=\"L{}\"",
@@ -1163,7 +1247,9 @@ impl SubtitleFormat for TtmlSubtitleFormat {
             out.push_str(&format!("      <p {attrs}>{inner}</p>\n"));
         }
 
-        out.push_str("    </div>\n");
+        if current_part.is_some() {
+            out.push_str("    </div>\n");
+        }
         out.push_str("  </body>\n");
         out.push_str("</tt>\n");
         Ok(out)

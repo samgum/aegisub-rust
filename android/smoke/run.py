@@ -48,23 +48,29 @@ def choose(name):
     """Use real DocumentsUI controls, including its Downloads drawer."""
     time.sleep(1.5)
     opened_drawer = False
-    for _ in range(12):
+    for _ in range(18):
         try:
-            shell('uiautomator', 'dump', '/sdcard/docs.xml')
-            root = ET.fromstring(shell('cat', '/sdcard/docs.xml'))
+            # Keep the UI dump out of Downloads and DocumentsUI's recent files.
+            shell('uiautomator', 'dump', '/data/local/tmp/aegisub-picker.xml')
+            root = ET.fromstring(shell('cat', '/data/local/tmp/aegisub-picker.xml'))
         except (ET.ParseError, subprocess.CalledProcessError):
             time.sleep(1)
             continue
         matches = {}
+        labels = {node.get('text', '') for node in root.iter('node')}
         for node in root.iter('node'):
             label = node.get('text') or node.get('content-desc') or ''
+            # A cold Google APIs image may show a launcher ANR on initial boot.
+            # Never dismiss a crash or ANR from the editor or DocumentsUI.
+            if label == 'Wait' and any('Pixel Launcher' in text and 'responding' in text for text in labels):
+                matches['wait_launcher'] = node
             if name in label or name.split('.')[0] == label:
                 matches['file'] = node
             if label == 'Downloads' and 'title' in node.get('resource-id', ''):
                 matches['Downloads'] = node
             if label in ('Show roots', 'Open navigation drawer', 'Show navigation drawer'):
                 matches['drawer'] = node
-        for action in ['file', 'Downloads', 'drawer']:
+        for action in ['wait_launcher', 'file', 'Downloads', 'drawer']:
             if action not in matches or (action == 'drawer' and opened_drawer):
                 continue
             x0, y0, x1, y1 = map(int, re.findall(r'\d+', matches[action].get('bounds')))
@@ -127,6 +133,7 @@ def main():
     screen('03-audio')
     time.sleep(3.5)
     choose(movie.name)
+    wait('KEYFRAME_INDEX')
     wait('VIDEO_FRAME')
     time.sleep(1)
     screen('04-video')

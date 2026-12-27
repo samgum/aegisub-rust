@@ -7,7 +7,7 @@
 //! Faithful pure-Rust port of `src/mkv_wrap.cpp` and `src/subtitle_format_mkv.h`.
 
 use std::fs;
-use std::io::Read;
+use std::io::{BufReader, Cursor, Read, Seek, SeekFrom};
 use std::path::Path;
 
 use aegisub_ass::{AssFile, AssParser};
@@ -354,7 +354,7 @@ fn parse_track_entry(data: &[u8], start: usize, end: usize) -> Result<ParsedTrac
         pos = e;
     }
 
-    if track.info.language.is_empty() && !lang_ietf.is_empty() {
+    if !lang_ietf.is_empty() {
         track.info.language = lang_ietf;
     }
 
@@ -614,80 +614,176 @@ pub fn list_mkv_subtitle_tracks_from_bytes(data: &[u8]) -> Result<Vec<MkvSubtitl
 
 /// List all recognized text subtitle tracks from a Matroska file on disk.
 pub fn list_mkv_subtitle_tracks(path: &Path) -> Result<Vec<MkvSubtitleTrack>> {
-    let mut file = fs::File::open(path)?;
-    scan_track_headers(&mut file)
+    let mut file = MkvReader::new(fs::File::open(path)?)?;
+    Ok(file.scan_track_headers(true)?.tracks.into_iter()
+        .filter(|track| track.track_type == TRACK_TYPE_SUBTITLE && is_supported_subtitle_codec(&track.info.codec_id))
+        .map(|track| track.info)
+        .collect())
 }
 
-/// Skip cluster and attachment payloads, even for multi-gigabyte containers. The
-/// maximum EBML identifier plus its length field fit in twelve bytes.
-fn scan_track_headers(file: &mut (impl Read + std::io::Seek)) -> Result<Vec<MkvSubtitleTrack>> {
-    use std::io::SeekFrom;
-    let mut end = file.seek(SeekFrom::End(0))?;
-    let mut pos = 0u64;
-    let mut ebml = false;
-    let mut segment = false;
-    while pos < end {
-        file.seek(SeekFrom::Start(pos))?;
+struct MkvIndex {
+    tracks: Vec<ParsedTrack>,
+    timecode_scale: u64,
+    clusters: Vec<(u64, u64)>,
+}
+
+/// Seek to EBML elements without loading video, audio or attachments into memory.
+/// Nearby reads use the same small buffer, including the lookahead for block IDs.
+struct MkvReader<R: Read + Seek> {
+    file: BufReader<R>,
+    pos: u64,
+    end: u64,
+}
+
+impl<R: Read + Seek> MkvReader<R> {
+    fn new(mut source: R) -> Result<Self> {
+        let end = source.seek(SeekFrom::End(0))?;
+        source.seek(SeekFrom::Start(0))?;
+        Ok(Self { file: BufReader::new(source), pos: 0, end })
+    }
+
+    fn read_at(&mut self, pos: u64, dst: &mut [u8]) -> Result<()> {
+        let delta = i64::try_from(pos as i128 - self.pos as i128)
+            .map_err(|_| Error::Matroska("EBML seek offset out of range".into()))?;
+        self.file.seek_relative(delta)?;
+        self.file.read_exact(dst)?;
+        self.pos = pos + dst.len() as u64;
+        Ok(())
+    }
+
+    fn header(&mut self, pos: u64, end: u64) -> Result<(u32, u64, u64)> {
+        // Four identifier bytes plus at most eight bytes for the length.
         let mut bytes = [0; 12];
         let len = (end - pos).min(12) as usize;
-        file.read_exact(&mut bytes[..len])?;
+        self.read_at(pos, &mut bytes[..len])?;
         let mut offset = 0;
         let id = read_element_id(&bytes[..len], &mut offset)?;
         let size = read_vint_size(&bytes[..len], &mut offset)?;
         let start = pos + offset as u64;
         let next = start.checked_add(size.unwrap_or(end - start)).filter(|&v| v <= end)
             .ok_or_else(|| Error::Matroska("Truncated EBML element".into()))?;
-        match id {
-            ID_EBML if !segment => ebml = true,
-            ID_SEGMENT if ebml && !segment => {
-                segment = true;
-                end = next;
-                pos = start;
-                continue;
-            }
-            ID_TRACKS if segment => {
-                if next - start > MAX_TOTAL_SUBTITLE_BYTES as u64 {
-                    return Err(Error::Matroska("Oversized Tracks element".into()));
-                }
-                file.seek(SeekFrom::Start(start))?;
-                let mut data = vec![0; (next - start) as usize];
-                file.read_exact(&mut data)?;
-                return Ok(parse_tracks(&data, 0, data.len())?.into_iter()
-                    .filter(|t| t.track_type == TRACK_TYPE_SUBTITLE && is_supported_subtitle_codec(&t.info.codec_id))
-                    .map(|t| t.info).collect());
-            }
-            _ => {}
-        }
-        pos = next;
+        Ok((id, start, next))
     }
-    if segment { Ok(Vec::new()) } else { Err(Error::Matroska("Missing EBML or Segment header".into())) }
+
+    fn payload(&mut self, start: u64, end: u64) -> Result<Vec<u8>> {
+        if end - start > MAX_TOTAL_SUBTITLE_BYTES as u64 {
+            return Err(Error::Matroska("EBML metadata or subtitle block exceeds 64 MiB".into()));
+        }
+        let mut bytes = vec![0; (end - start) as usize];
+        self.read_at(start, &mut bytes)?;
+        Ok(bytes)
+    }
+
+    fn uint(&mut self, start: u64, end: u64) -> Result<u64> {
+        if end - start > 8 {
+            return Err(Error::Matroska("Invalid EBML integer size".into()));
+        }
+        let mut buf = [0; 8];
+        let bytes = &mut buf[..(end - start) as usize];
+        self.read_at(start, bytes)?;
+        read_uint_payload(bytes)
+    }
+
+    fn scan_track_headers(&mut self, list_only: bool) -> Result<MkvIndex> {
+        let mut index = MkvIndex {
+            tracks: Vec::new(),
+            timecode_scale: 1_000_000,
+            clusters: Vec::new(),
+        };
+        let mut end = self.end;
+        let mut pos = 0;
+        let mut ebml = false;
+        let mut segment = false;
+        while pos < end {
+            let (id, start, next) = self.header(pos, end)?;
+            match id {
+                ID_EBML if !segment => ebml = true,
+                ID_SEGMENT if ebml && !segment => {
+                    segment = true;
+                    end = next;
+                    pos = start;
+                    continue;
+                }
+                ID_TRACKS if segment => {
+                    let data = self.payload(start, next)?;
+                    index.tracks = parse_tracks(&data, 0, data.len())?;
+                    if list_only {
+                        return Ok(index);
+                    }
+                }
+                ID_INFO if segment && !list_only => {
+                    let data = self.payload(start, next)?;
+                    index.timecode_scale = parse_info_timecode_scale(&data, 0, data.len())?;
+                }
+                ID_CLUSTER if segment && !list_only => index.clusters.push((start, next)),
+                _ => {}
+            }
+            pos = next;
+        }
+        if segment { Ok(index) } else { Err(Error::Matroska("Missing EBML or Segment header".into())) }
+    }
+
+    fn visit_cluster(
+        &mut self,
+        mut pos: u64,
+        end: u64,
+        selected: u64,
+        process: &mut impl FnMut(&[u8], u64, Option<u64>) -> Result<()>,
+    ) -> Result<()> {
+        let mut timestamp = 0;
+        while pos < end {
+            let (id, start, next) = self.header(pos, end)?;
+            let mut block = None;
+            let mut duration = None;
+            match id {
+                ID_CLUSTER_TIMECODE => timestamp = self.uint(start, next)?,
+                ID_SIMPLE_BLOCK => block = Some((start, next)),
+                ID_BLOCK_GROUP => {
+                    let mut child = start;
+                    while child < next {
+                        let (kind, begin, stop) = self.header(child, next)?;
+                        match kind {
+                            ID_BLOCK => block = Some((begin, stop)),
+                            ID_BLOCK_DURATION => duration = Some(self.uint(begin, stop)?),
+                            _ => {}
+                        }
+                        child = stop;
+                    }
+                }
+                // Unknown-sized clusters may terminate at another cluster header.
+                ID_CLUSTER => {
+                    timestamp = 0;
+                    pos = start;
+                    continue;
+                }
+                _ => {}
+            }
+            if let Some((begin, stop)) = block {
+                let mut buf = [0; 8];
+                let prefix = &mut buf[..(stop - begin).min(8) as usize];
+                self.read_at(begin, prefix)?;
+                if read_vint_uint(prefix, &mut 0)?.0 == selected {
+                    let bytes = self.payload(begin, stop)?;
+                    process(&bytes, timestamp, duration)?;
+                }
+            }
+            pos = next;
+        }
+        Ok(())
+    }
 }
 
-/// Extract subtitles from an in-memory Matroska byte slice into an [`AssFile`].
-///
-/// If `preferred_track` is `Some(num)`, selects the subtitle track with `TrackNumber == num`
-/// (falling back to the first supported track if absent).
+/// Extract an exact TrackNumber, or the first recognized subtitle track if none was requested.
 pub fn read_mkv_subtitles_from_bytes(
     data: &[u8],
     preferred_track: Option<u64>,
 ) -> Result<AssFile> {
-    let (seg_start, seg_end) = find_segment_bounds(data)?;
+    extract_track(Cursor::new(data), preferred_track)
+}
 
-    let mut timecode_scale: u64 = 1_000_000;
-    let mut all_tracks: Vec<ParsedTrack> = Vec::new();
-    let mut clusters: Vec<(usize, usize)> = Vec::new();
-
-    let mut pos = seg_start;
-    while pos < seg_end {
-        let (id, s, e) = read_element_header(data, &mut pos, seg_end)?;
-        match id {
-            ID_INFO => timecode_scale = parse_info_timecode_scale(data, s, e)?,
-            ID_TRACKS => all_tracks = parse_tracks(data, s, e)?,
-            ID_CLUSTER => clusters.push((s, e)),
-            _ => {}
-        }
-        pos = e;
-    }
+fn extract_track(source: impl Read + Seek, preferred_track: Option<u64>) -> Result<AssFile> {
+    let mut reader = MkvReader::new(source)?;
+    let MkvIndex { tracks: all_tracks, timecode_scale, clusters } = reader.scan_track_headers(false)?;
 
     let sub_tracks: Vec<ParsedTrack> = all_tracks
         .into_iter()
@@ -706,7 +802,7 @@ pub fn read_mkv_subtitles_from_bytes(
         sub_tracks
             .iter()
             .find(|t| t.info.track_number == pref)
-            .unwrap_or(&sub_tracks[0])
+            .ok_or_else(|| Error::Matroska(format!("Subtitle track {pref} is unavailable")))?
     } else {
         &sub_tracks[0]
     };
@@ -743,8 +839,8 @@ pub fn read_mkv_subtitles_from_bytes(
                 return Ok(());
             }
 
-            let raw_start_ns =
-                (cluster_tc as i128 + decoded.rel_timecode as i128) * (timecode_scale as i128);
+            let raw_start_ns = (cluster_tc as i128 + decoded.rel_timecode as i128)
+                .saturating_mul(timecode_scale as i128);
             let start_ns = if (selected.timecode_scale - 1.0).abs() > f64::EPSILON {
                 (raw_start_ns as f64 * selected.timecode_scale).round() as i128
             } else {
@@ -752,15 +848,15 @@ pub fn read_mkv_subtitles_from_bytes(
             };
 
             let end_ns = if let Some(dur) = block_duration {
-                let dur_ns = (dur as i128) * (timecode_scale as i128);
+                let dur_ns = (dur as i128).saturating_mul(timecode_scale as i128);
                 let scaled_dur = if (selected.timecode_scale - 1.0).abs() > f64::EPSILON {
                     (dur_ns as f64 * selected.timecode_scale).round() as i128
                 } else {
                     dur_ns
                 };
-                start_ns + scaled_dur
+                start_ns.saturating_add(scaled_dur)
             } else if let Some(def_dur) = selected.default_duration {
-                start_ns + (def_dur as i128)
+                start_ns.saturating_add(def_dur as i128)
             } else {
                 start_ns
             };
@@ -830,40 +926,8 @@ pub fn read_mkv_subtitles_from_bytes(
             Ok(())
         };
 
-    for (c_start, c_end) in clusters {
-        let mut c_pos = c_start;
-        let mut cluster_tc: u64 = 0;
-
-        while c_pos < c_end {
-            let (id, s, e) = read_element_header(data, &mut c_pos, c_end)?;
-            match id {
-                ID_CLUSTER_TIMECODE => {
-                    cluster_tc = read_uint_payload(&data[s..e])?;
-                }
-                ID_SIMPLE_BLOCK => {
-                    process_block(&data[s..e], cluster_tc, None)?;
-                }
-                ID_BLOCK_GROUP => {
-                    let mut bg_pos = s;
-                    let mut block_slice: Option<&[u8]> = None;
-                    let mut block_dur: Option<u64> = None;
-                    while bg_pos < e {
-                        let (bg_id, bs, be) = read_element_header(data, &mut bg_pos, e)?;
-                        match bg_id {
-                            ID_BLOCK => block_slice = Some(&data[bs..be]),
-                            ID_BLOCK_DURATION => block_dur = Some(read_uint_payload(&data[bs..be])?),
-                            _ => {}
-                        }
-                        bg_pos = be;
-                    }
-                    if let Some(bs) = block_slice {
-                        process_block(bs, cluster_tc, block_dur)?;
-                    }
-                }
-                _ => {}
-            }
-            c_pos = e;
-        }
+    for (start, end) in clusters {
+        reader.visit_cluster(start, end, selected.info.track_number, &mut process_block)?;
     }
 
     sub_list.sort_by_key(|(order, _)| *order);
@@ -878,8 +942,7 @@ pub fn read_mkv_subtitles_from_bytes(
 
 /// Extract subtitles from a Matroska file on disk into an [`AssFile`].
 pub fn read_mkv_subtitles(path: &Path, preferred_track: Option<u64>) -> Result<AssFile> {
-    let data = fs::read(path)?;
-    read_mkv_subtitles_from_bytes(&data, preferred_track)
+    extract_track(fs::File::open(path)?, preferred_track)
 }
 
 /// Matroska (`.mkv`, `.mka`, `.mks`) read-only subtitle format handler.
@@ -904,5 +967,43 @@ impl SubtitleFormat for MkvSubtitleFormat {
     ) -> Result<()> {
         *target = read_mkv_subtitles(path, None)?;
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod stream_tests {
+    use super::*;
+
+    /// A SimpleBlock containing unrelated video followed by one UTF-8 block.
+    /// The medium refuses a sequential read through the video payload.
+    struct SelectiveSource(Cursor<Vec<u8>>);
+
+    impl Read for SelectiveSource {
+        fn read(&mut self, dst: &mut [u8]) -> std::io::Result<usize> {
+            assert!(self.0.position() < 8192 || self.0.position() >= 1_048_580);
+            self.0.read(dst)
+        }
+    }
+
+    impl Seek for SelectiveSource {
+        fn seek(&mut self, pos: SeekFrom) -> std::io::Result<u64> {
+            self.0.seek(pos)
+        }
+    }
+
+    #[test]
+    fn extraction_seeks_past_unselected_video_packets() {
+        let mut bytes = vec![0xa3, 0x30, 0, 0, 0x81, 0, 0, 0];
+        bytes.resize(1_048_580, 0);
+        bytes.extend_from_slice(&[0xa3, 0x86, 0x82, 0, 0, 0, b'o', b'k']);
+        let end = bytes.len() as u64;
+        let mut reader = MkvReader::new(SelectiveSource(Cursor::new(bytes))).unwrap();
+        let mut calls = 0;
+        reader.visit_cluster(0, end, 2, &mut |packet, _, _| {
+            calls += 1;
+            assert_eq!(&packet[4..], b"ok");
+            Ok(())
+        }).unwrap();
+        assert_eq!(calls, 1);
     }
 }

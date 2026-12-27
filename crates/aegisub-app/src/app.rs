@@ -741,6 +741,7 @@ pub struct AegisubAppState {
     #[cfg(all(feature = "android", target_os = "android"))]
     android: crate::android::Platform,
     audio_loader: crate::media_audio::AudioLoader,
+    media_index: crate::media_index::MediaIndex,
     guard: document_guard::Guard,
     last_playback_tick: Option<Instant>,
     video_audio_synced: bool,
@@ -806,6 +807,7 @@ impl AegisubAppState {
             #[cfg(all(feature = "android", target_os = "android"))]
             android: crate::android::Platform::default(),
             audio_loader: crate::media_audio::AudioLoader::default(),
+            media_index: crate::media_index::MediaIndex::default(),
             guard: document_guard::Guard::new(load_system_fonts),
             last_playback_tick: None,
             video_audio_synced: false,
@@ -979,7 +981,8 @@ impl AegisubAppState {
     /// Returns `true` while either audio or video playback is active (caller should schedule a
     /// 60 FPS repaint via `request_repaint_after(Duration::from_millis(16))`).
     pub fn tick_playback(&mut self, now: Instant) -> bool {
-        let loading = self.audio_loader.poll(&mut self.ctx);
+        let indexing = self.media_index.poll(&mut self.ctx);
+        let loading = self.audio_loader.poll(&mut self.ctx) || indexing;
         self.ensure_audio_player_synced();
 
         // The user may already be playing video when its background audio

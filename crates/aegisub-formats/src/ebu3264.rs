@@ -614,6 +614,15 @@ fn create_tti_blocks(
 
     for (idx, sub) in subs_list.iter().enumerate() {
         let fullbytes = encode_subtitle_line(sub, settings, enable_formatting)?;
+        // SN is 16-bit, EBN 0xf0..0xfe are reserved, TNB has five ASCII digits.
+        let continuation_blocks = fullbytes.len() / EBU_TTI_TF_SIZE;
+        if idx > u16::MAX as usize || continuation_blocks > 0xf0
+            || tti.len() + continuation_blocks + 1 > 99_999
+        {
+            return Err(Error::EbuConversionFailed(
+                "Subtitle exceeds STL block numbering limits".into(),
+            ));
+        }
 
         let vp = if settings.translate_alignments {
             match sub.vertical_position {
@@ -706,11 +715,13 @@ fn current_utc_ymdhms() -> (u32, u32, u32, u32, u32, u32) {
 
 fn write_cp850_field(dst: &mut [u8], text: &str) {
     // Space-padded CP850/ASCII header field (matching upstream GSI CP850 conversion)
+    // GSI explicitly advertises CP850, independent of the TTI encoding.
+    const HIGH: &str = "ÇüéâäàåçêëèïîìÄÅÉæÆôöòûùÿÖÜø£Ø×ƒáíóúñÑªº¿®¬½¼¡«»░▒▓│┤ÁÂÀ©╣║╗╝¢¥┐└┴┬├─┼ãÃ╚╔╩╦╠═╬¤ðÐÊËÈıÍÎÏ┘┌█▄¦Ì▀ÓßÔÒõÕµþÞÚÛÙýÝ¯´\u{ad}±‗¾¶§÷¸°¨·¹³²■\u{a0}";
     for (slot, ch) in dst.iter_mut().zip(text.chars()) {
-        *slot = if ch.is_ascii() && (ch as u32) >= 0x20 {
+        *slot = if ch.is_ascii_graphic() || ch == ' ' {
             ch as u8
         } else {
-            b'?'
+            HIGH.chars().position(|c| c == ch).map_or(b'?', |i| i as u8 + 128)
         };
     }
 }

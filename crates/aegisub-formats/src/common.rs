@@ -33,7 +33,7 @@ pub fn has_extension(path: &Path, ext: &str) -> bool {
     let clean_ext = ext.strip_prefix('.').unwrap_or(ext);
     let suffix = format!(".{}", clean_ext);
     name.len() >= suffix.len()
-        && name[name.len() - suffix.len()..].eq_ignore_ascii_case(&suffix)
+        && name.as_bytes()[name.len() - suffix.len()..].eq_ignore_ascii_case(suffix.as_bytes())
 }
 
 /// Read a text file from disk using an explicit encoding or auto-detection.

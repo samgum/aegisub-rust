@@ -65,6 +65,29 @@ pub(crate) fn cache_directory() -> Option<PathBuf> {
         .map(PathBuf::from)
 }
 
+pub(crate) fn keyframe_scan(path: PathBuf) -> impl FnOnce() -> Vec<i32> + Send {
+    let bridge = Bridge::current();
+    move || {
+        bridge
+            .call(|env, activity| {
+                let file = env.new_string(path.to_string_lossy().as_ref())?;
+                let result = env
+                    .call_method(
+                        activity,
+                        "keyframes",
+                        "(Ljava/lang/String;)[I",
+                        &[JValue::Object(&file)],
+                    )?
+                    .l()?;
+                let array = jni::objects::JIntArray::from(result);
+                let mut frames = vec![0; env.get_array_length(&array)? as usize];
+                env.get_int_array_region(&array, 0, &mut frames)?;
+                Ok(frames)
+            })
+            .unwrap_or_default()
+    }
+}
+
 impl Bridge {
     fn current() -> Self {
         ACTIVITY.with(|current| {

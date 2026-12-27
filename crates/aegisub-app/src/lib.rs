@@ -7,6 +7,7 @@ mod android;
 #[cfg(any(test, all(feature = "android", target_os = "android")))]
 mod android_document;
 mod media_audio;
+mod media_index;
 mod profile;
 mod shortcuts;
 mod fonts;
