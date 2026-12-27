@@ -50,10 +50,39 @@
 - **SGMY 中日文与歌词工具箱**：修复常见字幕错误、时间轴缝合（含历史记录）、检查样式重叠、字幕文本清理、纯 Rust 中文简繁互转（Android 离线可用）、成对标点检查（11 组中英文成对符号 + 英文撇号免疫）、日语振假名标注（`{sgmy-furigana}` + 读音记忆 + 可选 SudachiPy 自动填充）、音乐滚动歌词生成器（`\move` + 三次缓出曲线 + 双语模糊匹配）、LRC/TTML 工作台、时间轴后处理器、汉字时间轴复制、拼写检查。
 - **本地控制桥与 MCP 服务器**：本地 `127.0.0.1` Bearer 认证 HTTP REST 控制桥（`/health` + 14 个 `/api/*` 端点），以及 `aegisub-cli mcp` 标准输入输出 JSON-RPC 2.0 MCP 服务（15 个自动化工具）与离线 `convert`/`inspect` 命令。
 
-### 5. Lua Automation 4、31 国语言与桌面/安卓自适应界面
-- **Automation 4**：内置 Lua 运行时，完整支持 `aegisub.*` 接口、1-based `LuaAssFile`、10 类配置对话框控件、`aegisub.re`/`unicode`/`lfs`/`clipboard`/`util`/`karaskel` 及全部 7 个官方自动加载脚本。
-- **31 种界面语言**：纯 Rust `.po` 解析器，完整内置简体中文（`zh_CN`）、繁体中文（`zh_TW`）及全部 29 种上游语言包。
-- **339 个内置命令与自适应 UI**：基于 `egui`/`eframe`，桌面端呈现经典四象限布局，Android 移动端与平板自动切换触屏多标签/分屏布局；包含 12 列虚拟化字幕网格、语法高亮编辑框、交互式视频/音频画布、40+ 完整对话框与 10 页首选项设置。
+### 5. Lua + MoonScript Automation 4、35 国语言与桌面/安卓自适应界面
+- **Lua & MoonScript Automation 4**：内置 Lua 5.4 + 5.1/5.2 兼容层及**纯 Rust MoonScript（`.moon`）转译器**，完整支持 `aegisub.*` 接口、1-based `LuaAssFile`、10 类配置对话框控件、`aegisub.re`/`unicode`/`lfs`/`clipboard`/`util`/`karaskel` 及全部 **7 个**官方自动加载脚本（含 `select-overlaps.moon`）。
+- **35 种界面语言**：纯 Rust `.po` 解析器与 GNU 复数 AST 求值器，完整内置全部 34 个上游 `.po` 语言包 + `en_US`（含完整简体中文 `zh_CN`、繁体中文 `zh_TW`）。
+- **339 个内置命令与自适应 UI**：基于 `egui`/`eframe`，桌面端支持经典四象限布局 + 多视口**独立视频窗口（Detached Video）**，Android 端提供触屏自适应多标签布局 + Kotlin SAF 文件桥（`SafDocumentHelper`）与低延迟 `AudioTrackBridge`；内嵌 84 枚原版 16×16 工具栏 PNG 图标、启动即运行主线程派发的内嵌 `ControlBridgeServer`、非阻塞 Tokio AI/协作/更新后台引擎、实时 60 FPS 音画同步播放、打开 MKV 自动弹出内嵌字幕轨选择器、12 列虚拟化字幕网格、语法高亮编辑框、全部 46+ 对话框与 11 页首选项。
+
+完整逐模块对照表见 [docs/parity/PARITY_MATRIX.md](docs/parity/PARITY_MATRIX.md)。
+
+---
+
+## 自动化测试与多端 CI 验证
+
+- **356 项单元与集成测试**在 **Linux (`x86_64`)** 与 **Windows (`x86_64-msvc`)** 双端 100% 通过，覆盖直接移植自 `samgum/Aegisub` 的 **68 份真实上游测试夹具**（`tests/fixtures/{vfr,keyframe,charset,options,automation}`）。
+- CI 同步运行 **`cargo clippy --workspace --all-targets --no-deps`** 静态分析。
+- Android CI 每次提交均自动产出原生库 `libaegisub_app.so` 与可直接安装的 **`app-debug.apk`**。
+
+---
+
+## CLI 与 MCP 快速上手
+
+```bash
+# 启动 JSON-RPC 2.0 stdio MCP 服务（向 AI 编程助手暴露 15 个字幕工程工具）
+aegisub-cli mcp
+
+# 离线字幕格式互转（支持 ASS/SSA/SRT/LRC/TTML/DFXP/MKV/EBU STL/MicroDVD/TTXT/TXT）
+aegisub-cli convert input.lrc output.ass
+aegisub-cli convert input.ttml output.ass
+aegisub-cli inspect movie.ass --from 1 --to 20
+
+# 实时控制运行中的 Aegisub-Rust 图形界面（自动发现 control_bridge.json）
+aegisub-cli status
+aegisub-cli qa
+aegisub-cli lines shift --ms -200
+```
 
 ---
 

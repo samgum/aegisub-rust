@@ -50,10 +50,39 @@ Designed from the ground up with memory safety, pure-Rust portable core crates, 
 - **SGMY CJK, Japanese & Lyric Tools**: Fix Common Subtitle Errors, Stitch Timings (with history), Check Style Overlaps, Subtitle Text Cleanup, Pure-Rust Chinese Simplified/Traditional Conversion, Paired Punctuation Checker (11 pairs + apostrophe-aware), Japanese Furigana Annotation (`{sgmy-furigana}` + optional SudachiPy), Music Lyrics Scroll Generator (`\move` + cubic-out easing), LRC/TTML Workbench, Timing Post-Processor, Kanji Timer, and Spellchecker.
 - **Local Control Bridge & MCP Server**: Loopback `127.0.0.1` Bearer-authenticated HTTP REST API (`/health` + 14 `/api/*` endpoints) and `aegisub-cli mcp` JSON-RPC 2.0 stdio MCP server exposing 15 tools plus offline `convert`/`inspect`.
 
-### 5. Automation 4 (Lua), Localization & Adaptive Cross-Platform GUI (`aegisub-automation`, `aegisub-i18n`, `aegisub-commands`, `aegisub-app`)
-- **Lua Automation 4**: Embedded vendored Lua runtime exposing full `aegisub.*` API, 1-based `LuaAssFile`, 10 config dialog widget classes, `aegisub.re`, `aegisub.unicode`, `aegisub.lfs`, `aegisub.clipboard`, `aegisub.util`, `karaskel`, and all 7 bundled autoload scripts.
-- **31 Languages**: Full `.po` translation loader bundling all 31 upstream languages including complete Simplified Chinese (`zh_CN`) and Traditional Chinese (`zh_TW`).
-- **339 Built-in Commands & Adaptive GUI**: Built with `egui`/`eframe` featuring the classic 4-quadrant desktop layout on Windows/macOS/Linux and an adaptive touch-friendly multi-pane layout on Android, virtualized 12-column subtitle grid, syntax-highlighted edit box, interactive video/audio canvases, all 40+ dialogs, and 10-page Preferences.
+### 5. Automation 4 (Lua + MoonScript), Localization & Adaptive Cross-Platform GUI (`aegisub-automation`, `aegisub-i18n`, `aegisub-commands`, `aegisub-app`)
+- **Lua & MoonScript Automation 4**: Embedded vendored Lua 5.4 runtime with Lua 5.1/5.2 compatibility shims **plus a pure-Rust MoonScript (`.moon`) transpiler**, exposing the full `aegisub.*` API, 1-based `LuaAssFile`, 10 config dialog widget classes, `aegisub.re`, `aegisub.unicode`, `aegisub.lfs`, `aegisub.clipboard`, `aegisub.util`, `karaskel`, and all **7** bundled upstream autoload scripts (including `select-overlaps.moon`).
+- **35 Languages**: Pure-Rust `.po` parser and GNU plural AST evaluator bundling all 34 upstream `.po` catalogs + `en_US` (including complete Simplified Chinese `zh_CN` and Traditional Chinese `zh_TW`).
+- **339 Built-in Commands & Adaptive Desktop/Android GUI**: Built with `egui`/`eframe` featuring the classic 4-quadrant desktop layout + multi-viewport **Detached Video** on Windows/macOS/Linux, an adaptive touch-friendly multi-pane layout + Kotlin SAF (`SafDocumentHelper`) & low-latency `AudioTrackBridge` on Android, 84 embedded Aegisub 16×16 toolbar PNG icons, live embedded `ControlBridgeServer`, non-blocking Tokio workers for AI/Collab/Updates, synced 60 FPS audio-video playback, automatic embedded MKV subtitle track picker, virtualized 12-column subtitle grid, syntax-highlighted edit box, all 46+ dialogs, and 11-page Preferences.
+
+See [docs/parity/PARITY_MATRIX.md](docs/parity/PARITY_MATRIX.md) for the full 1-to-1 parity audit against `samgum/Aegisub` v3.5.1.
+
+---
+
+## Verification & Test Coverage
+
+- **356 automated unit & integration tests** passing on both **Linux (`x86_64`)** and **Windows (`x86_64-msvc`)**, including **68 real upstream fixture files** (`tests/fixtures/{vfr,keyframe,charset,options,automation}`) ported directly from `samgum/Aegisub`.
+- **`cargo clippy --workspace --all-targets --no-deps`** clean in CI.
+- **Installable Android APK** (`app-debug.apk` + `libaegisub_app.so`) built & uploaded automatically on every CI run.
+
+---
+
+## CLI & MCP Quickstart
+
+```bash
+# Start JSON-RPC 2.0 stdio MCP server (15 tools for AI coding agents)
+aegisub-cli mcp
+
+# Offline subtitle format conversion (ASS, SSA, SRT, LRC, TTML/DFXP, MKV, EBU STL, MicroDVD, TTXT, TXT)
+aegisub-cli convert input.lrc output.ass
+aegisub-cli convert input.ttml output.ass
+aegisub-cli inspect movie.ass --from 1 --to 20
+
+# Live control of a running Aegisub-Rust GUI (auto-discovers control_bridge.json)
+aegisub-cli status
+aegisub-cli qa
+aegisub-cli lines shift --ms -200
+```
 
 ---
 
