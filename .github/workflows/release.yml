@@ -1,0 +1,106 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      include_macos:
+        description: 'Include macOS universal/arm64 release artifacts'
+        required: false
+        default: false
+        type: boolean
+
+permissions:
+  contents: write
+
+jobs:
+  build-linux:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libasound2-dev libxkbcommon-dev libwayland-dev libgtk-3-dev libgl1-mesa-dev libxcb-render0-dev libxcb-shape0-dev libxcb-xfixes0-dev pkg-config
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo build --release -p aegisub-app -p aegisub-cli
+      - name: Package Linux tarball
+        run: |
+          mkdir -p dist/aegisub-rust-linux-x86_64
+          cp target/release/aegisub-rust target/release/aegisub-cli dist/aegisub-rust-linux-x86_64/
+          cp -r assets LICENSE README.md README_CN.md dist/aegisub-rust-linux-x86_64/
+          tar -czf aegisub-rust-linux-x86_64.tar.gz -C dist aegisub-rust-linux-x86_64
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-linux
+          path: aegisub-rust-linux-x86_64.tar.gz
+
+  build-windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo build --release -p aegisub-app -p aegisub-cli
+      - name: Package Windows portable zip
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path dist/aegisub-rust-windows-x86_64 | Out-Null
+          Copy-Item target/release/aegisub-rust.exe, target/release/aegisub-cli.exe dist/aegisub-rust-windows-x86_64/
+          Copy-Item -Recurse assets dist/aegisub-rust-windows-x86_64/
+          Copy-Item LICENSE, README.md, README_CN.md dist/aegisub-rust-windows-x86_64/
+          Compress-Archive -Path dist/aegisub-rust-windows-x86_64/* -DestinationPath aegisub-rust-windows-x86_64.zip
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-windows
+          path: aegisub-rust-windows-x86_64.zip
+
+  build-android:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android,armv7-linux-androideabi,x86_64-linux-android
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo install cargo-ndk --locked
+      - name: Build Android native libraries
+        env:
+          ANDROID_NDK_HOME: ${{ env.ANDROID_NDK_LATEST_HOME }}
+        run: |
+          cargo ndk -t arm64-v8a -t armeabi-v7a -t x86_64 -o android/app/src/main/jniLibs build --release -p aegisub-app --lib --no-default-features --features android
+      - name: Build Android APK
+        working-directory: android
+        run: |
+          chmod +x gradlew || true
+          if [ -f gradlew ]; then ./gradlew assembleRelease; else gradle assembleRelease; fi
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-android
+          path: android/app/build/outputs/apk/release/*.apk
+
+  build-macos:
+    if: github.event_name == 'push' || inputs.include_macos == true
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo build --release -p aegisub-app -p aegisub-cli
+      - name: Package macOS tarball
+        run: |
+          mkdir -p dist/aegisub-rust-macos-arm64
+          cp target/release/aegisub-rust target/release/aegisub-cli dist/aegisub-rust-macos-arm64/
+          cp -r assets LICENSE README.md README_CN.md dist/aegisub-rust-macos-arm64/
+          tar -czf aegisub-rust-macos-arm64.tar.gz -C dist aegisub-rust-macos-arm64
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-macos
+          path: aegisub-rust-macos-arm64.tar.gz

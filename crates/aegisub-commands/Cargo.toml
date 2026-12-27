@@ -1,0 +1,32 @@
+[package]
+name = "aegisub-commands"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+homepage.workspace = true
+description = "Complete command registry, AppContext, all 339 builtin Aegisub commands, embedded config/menu/toolbar/hotkey resources, and Automation 4 Lua macro integration for aegisub-rust"
+rust-version.workspace = true
+
+[dependencies]
+aegisub-core = { workspace = true }
+aegisub-ass = { workspace = true }
+aegisub-formats = { workspace = true }
+aegisub-audio = { workspace = true }
+aegisub-video = { workspace = true }
+aegisub-render = { workspace = true }
+aegisub-collab = { workspace = true }
+aegisub-ai = { workspace = true }
+aegisub-tools = { workspace = true }
+aegisub-i18n = { workspace = true }
+aegisub-automation = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+thiserror = { workspace = true }
+bitflags = { workspace = true }
+parking_lot = { workspace = true }
+indexmap = { workspace = true }
+tracing = { workspace = true }
+
+[dev-dependencies]
+tempfile = { workspace = true }

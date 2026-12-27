@@ -1,0 +1,32 @@
+[package]
+name = "aegisub-tools"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+homepage.workspace = true
+rust-version.workspace = true
+description = "SGMY Fork and standard Aegisub subtitle timing, text, furigana, lyric scroll, LRC/TTML workbench, spellchecker, and local Control Bridge tools"
+
+[dependencies]
+aegisub-core.workspace = true
+aegisub-ass.workspace = true
+aegisub-formats.workspace = true
+aegisub-video.workspace = true
+aegisub-render.workspace = true
+aegisub-ai.workspace = true
+
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+parking_lot.workspace = true
+regex.workspace = true
+once_cell.workspace = true
+tiny_http.workspace = true
+rand.workspace = true
+hex.workspace = true
+tracing.workspace = true
+tokio.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true

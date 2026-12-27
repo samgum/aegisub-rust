@@ -1,0 +1,15 @@
+/target
+Cargo.lock
+**/*.rs.bk
+*.pdb
+*.log
+*.swp
+.DS_Store
+Thumbs.db
+android/.gradle/
+android/build/
+android/app/build/
+android/local.properties
+android/app/src/main/jniLibs/
+.idea/
+.vscode/

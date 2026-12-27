@@ -1,0 +1,690 @@
+//! `AudioBox` — live waveform & FFT spectrum renderer with interactive dialogue/karaoke
+//! timing markers, horizontal/vertical zoom & volume sliders, playback speed selector,
+//! karaoke syllable split/join bar, and audio toolbar.
+
+use std::sync::Arc;
+
+use aegisub_audio::{
+    ms_per_pixel, AudioSpectrumRenderer, AudioStyleRangeMerger, AudioWaveformRenderer, MarkerFeet,
+    MarkerHandle, MarkerKind, Rgb24Tile, TimeRange, WaveformStyle, MAX_ZOOM_LEVEL, MIN_ZOOM_LEVEL,
+    PLAYBACK_SPEED_PRESETS,
+};
+use aegisub_commands::{AppContext, AudioScrollTarget};
+use aegisub_core::Time;
+use egui::{
+    Color32, ColorImage, FontId, Pos2, Rect, RichText, Sense, Shape, Stroke, TextureHandle,
+    TextureOptions, Ui, Vec2,
+};
+
+use crate::ui::color_to_egui_opaque;
+
+/// Persistent UI & renderer state for [`show_audio_box`].
+pub struct AudioBoxState {
+    pub waveform: AudioWaveformRenderer,
+    pub spectrum: AudioSpectrumRenderer,
+    pub texture: Option<TextureHandle>,
+    pub horiz_zoom: i32,
+    pub vert_zoom: f32,
+    pub volume_pct: f32,
+    pub scroll_px: i32,
+    pub dragging_dialogue: Vec<MarkerHandle>,
+    pub dragging_karaoke: Vec<usize>,
+    pub attached_provider_ptr: usize,
+    pub last_render_key: (i32, usize, usize, i32, i32, bool, bool, i32),
+    pub split_char_idx: usize,
+}
+
+impl Default for AudioBoxState {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl AudioBoxState {
+    pub fn new() -> Self {
+        Self {
+            waveform: AudioWaveformRenderer::new("Green", WaveformStyle::MaxAvg),
+            spectrum: AudioSpectrumRenderer::new("Icy Blue"),
+            texture: None,
+            horiz_zoom: 0,
+            vert_zoom: 1.0,
+            volume_pct: 100.0,
+            scroll_px: 0,
+            dragging_dialogue: Vec::new(),
+            dragging_karaoke: Vec::new(),
+            attached_provider_ptr: 0,
+            last_render_key: (-1, 0, 0, -1, -1, false, false, -1),
+            split_char_idx: 1,
+        }
+    }
+
+    pub fn invalidate(&mut self) {
+        self.last_render_key = (-1, 0, 0, -1, -1, false, false, -1);
+    }
+
+    fn sync_provider(&mut self, ctx: &AppContext) {
+        let ptr = ctx
+            .audio
+            .provider()
+            .map(|p| Arc::as_ptr(p) as *const () as usize)
+            .unwrap_or(0);
+        if ptr != self.attached_provider_ptr {
+            let prov = ctx.audio.provider().cloned();
+            self.waveform.set_provider(prov.clone());
+            self.spectrum.set_provider(prov);
+            self.attached_provider_ptr = ptr;
+            self.invalidate();
+        }
+    }
+
+    fn render_styled_tile(
+        &mut self,
+        ctx: &AppContext,
+        width: usize,
+        height: usize,
+        start_px: i32,
+        pixel_ms: f64,
+    ) -> Rgb24Tile {
+        let mut merger = AudioStyleRangeMerger::new();
+        if ctx.karaoke_mode {
+            ctx.audio_karaoke_timing.get_rendering_styles(&mut merger);
+        } else {
+            ctx.audio_dialogue_timing.get_rendering_styles(&mut merger);
+        }
+
+        let spectrum_mode = ctx.audio_spectrum_mode;
+        if spectrum_mode {
+            self.spectrum.set_ms_per_pixel(pixel_ms);
+            self.spectrum.set_amplitude_scale(self.vert_zoom);
+        } else {
+            self.waveform.set_ms_per_pixel(pixel_ms);
+            self.waveform.set_amplitude_scale(self.vert_zoom);
+        }
+
+        // Partition [0..width) into contiguous style runs and blit each styled slice
+        let mut out = Rgb24Tile::new(width, height);
+        let mut x = 0usize;
+        while x < width {
+            let ms = ((start_px as f64 + x as f64) * pixel_ms).round() as i32;
+            let style = merger.style_at(ms);
+            let run_start = x;
+            x += 1;
+            while x < width {
+                let next_ms = ((start_px as f64 + x as f64) * pixel_ms).round() as i32;
+                if merger.style_at(next_ms) != style {
+                    break;
+                }
+                x += 1;
+            }
+            let run_w = x - run_start;
+            let sub_tile = if spectrum_mode {
+                self.spectrum
+                    .render(run_w, height, start_px + run_start as i32, style)
+            } else {
+                self.waveform
+                    .render(run_w, height, start_px + run_start as i32, style)
+            };
+
+            for row in 0..height {
+                let dst_off = (row * width + run_start) * 3;
+                let src_off = row * run_w * 3;
+                out.data[dst_off..dst_off + run_w * 3]
+                    .copy_from_slice(&sub_tile.data[src_off..src_off + run_w * 3]);
+            }
+        }
+        out
+    }
+}
+
+/// Render the complete `AudioBox` panel.
+///
+/// Returns an optional command name triggered from the audio toolbar.
+pub fn show_audio_box(
+    ui: &mut Ui,
+    ctx: &mut AppContext,
+    state: &mut AudioBoxState,
+    touch_friendly: bool,
+) -> Option<String> {
+    let mut triggered_cmd: Option<String> = None;
+
+    state.sync_provider(ctx);
+
+    // Poll playback cursor
+    let playback_pos_ms = ctx.audio.poll_playback();
+    if playback_pos_ms.is_some() {
+        ui.ctx().request_repaint();
+    }
+
+    if ctx.audio.provider().is_none() {
+        ui.vertical_centered(|ui| {
+            ui.add_space(18.0);
+            ui.label(RichText::new("No audio loaded").strong());
+            ui.add_space(8.0);
+            ui.horizontal(|ui| {
+                if ui.button("Open Audio...").clicked() {
+                    triggered_cmd = Some("audio/open".to_string());
+                }
+                if ui.button("Open 2h30m Blank").clicked() {
+                    triggered_cmd = Some("audio/open/blank".to_string());
+                }
+                if ui.button("Open 2h30m Noise").clicked() {
+                    triggered_cmd = Some("audio/open/noise".to_string());
+                }
+            });
+        });
+        return triggered_cmd;
+    }
+
+    let pixel_ms = ms_per_pixel(state.horiz_zoom);
+    let total_dur_ms = ctx.audio.duration_ms().max(1);
+    let total_px = ((total_dur_ms as f64) / pixel_ms).ceil() as i32;
+
+    // Handle pending scroll requests from AppContext commands (go_to / scroll)
+    let avail_w_est = (ui.available_width() - 90.0).max(200.0);
+    if let Some(target) = ctx.audio_scroll_request.take() {
+        let primary = ctx.active_audio_primary_range();
+        let target_ms = match target {
+            AudioScrollTarget::Start => primary.begin(),
+            AudioScrollTarget::End => primary.end(),
+            AudioScrollTarget::Center => (primary.begin() + primary.end()) / 2,
+        };
+        let target_px = (target_ms as f64 / pixel_ms).round() as i32;
+        state.scroll_px = (target_px - (avail_w_est * 0.5) as i32).clamp(0, total_px.max(0));
+        ctx.audio_scroll_offset_px = state.scroll_px;
+    } else if ctx.audio_scroll_offset_px != state.scroll_px {
+        state.scroll_px = ctx.audio_scroll_offset_px.clamp(0, total_px.max(0));
+    }
+
+    // Audio Toolbar
+    ui.horizontal_wrapped(|ui| {
+        if ui.small_button("▶ Line").clicked() {
+            triggered_cmd = Some("audio/play/selection".to_string());
+        }
+        if ui.small_button("◀ Pre").clicked() {
+            triggered_cmd = Some("audio/play/selection/before".to_string());
+        }
+        if ui.small_button("Post ▶").clicked() {
+            triggered_cmd = Some("audio/play/selection/after".to_string());
+        }
+        if ui.small_button("⏹ Stop").clicked() {
+            triggered_cmd = Some("audio/stop".to_string());
+        }
+        if ui.small_button("✓ Commit").clicked() {
+            triggered_cmd = Some("audio/commit".to_string());
+        }
+        if ui.small_button("⏴ Prev").clicked() {
+            triggered_cmd = Some("time/prev".to_string());
+        }
+        if ui.small_button("Next ⏵").clicked() {
+            triggered_cmd = Some("time/next".to_string());
+        }
+        if ui.small_button("+In").on_hover_text("Add Lead-In").clicked() {
+            triggered_cmd = Some("time/lead/in".to_string());
+        }
+        if ui.small_button("+Out").on_hover_text("Add Lead-Out").clicked() {
+            triggered_cmd = Some("time/lead/out".to_string());
+        }
+
+        ui.separator();
+        if ui
+            .selectable_label(!ctx.audio_spectrum_mode, "Wave")
+            .clicked()
+        {
+            triggered_cmd = Some("audio/view/waveform".to_string());
+        }
+        if ui
+            .selectable_label(ctx.audio_spectrum_mode, "Spec")
+            .clicked()
+        {
+            triggered_cmd = Some("audio/view/spectrum".to_string());
+        }
+        if ui
+            .selectable_label(ctx.karaoke_mode, "Karaoke")
+            .clicked()
+        {
+            triggered_cmd = Some("audio/karaoke".to_string());
+        }
+
+        let mut autocommit = ctx.audio_autocommit;
+        if ui.checkbox(&mut autocommit, "AutoCommit").changed() {
+            triggered_cmd = Some("audio/opt/autocommit".to_string());
+        }
+        let mut autoscroll = ctx.audio_autoscroll;
+        if ui.checkbox(&mut autoscroll, "AutoScroll").changed() {
+            triggered_cmd = Some("audio/opt/autoscroll".to_string());
+        }
+
+        // Playback speed selector (25%..400%)
+        let cur_speed_pct = (ctx.audio.playback_speed() * 100.0).round() as i32;
+        egui::ComboBox::from_id_salt("audio_speed_combo")
+            .selected_text(format!("{cur_speed_pct}%"))
+            .width(64.0)
+            .show_ui(ui, |ui| {
+                for &pct in &PLAYBACK_SPEED_PRESETS {
+                    if ui
+                        .selectable_label(cur_speed_pct == pct, format!("{pct}%"))
+                        .clicked()
+                    {
+                        ctx.set_int_option("Audio/Playback Speed", pct as i64);
+                        ctx.audio.set_playback_speed(pct as f64 / 100.0);
+                    }
+                }
+            });
+    });
+
+    // Main Audio Display Canvas + Right-Side Sliders
+    let canvas_height = if touch_friendly { 148.0 } else { 126.0 };
+    ui.horizontal(|ui| {
+        let canvas_w = (ui.available_width() - 120.0).max(180.0);
+        let tile_w = (canvas_w.round() as usize).clamp(64, 2048);
+        let tile_h = (canvas_height.round() as usize).clamp(48, 512);
+
+        let primary = ctx.active_audio_primary_range();
+        let render_key = (
+            state.scroll_px,
+            tile_w,
+            tile_h,
+            state.horiz_zoom,
+            (state.vert_zoom * 100.0).round() as i32,
+            ctx.audio_spectrum_mode,
+            ctx.karaoke_mode,
+            primary.begin() ^ (primary.end().wrapping_shl(1)),
+        );
+
+        if state.texture.is_none() || state.last_render_key != render_key {
+            let tile = state.render_styled_tile(ctx, tile_w, tile_h, state.scroll_px, pixel_ms);
+            let img = ColorImage::from_rgb([tile.width, tile.height], &tile.data);
+            if let Some(ref mut tex) = state.texture {
+                tex.set(img, TextureOptions::NEAREST);
+            } else {
+                state.texture = Some(ui.ctx().load_texture(
+                    "aegisub_audio_display",
+                    img,
+                    TextureOptions::NEAREST,
+                ));
+            }
+            state.last_render_key = render_key;
+        }
+
+        let (rect, response) =
+            ui.allocate_exact_size(Vec2::new(canvas_w, canvas_height), Sense::click_and_drag());
+        let painter = ui.painter_at(rect);
+
+        if let Some(ref tex) = state.texture {
+            painter.image(
+                tex.id(),
+                rect,
+                Rect::from_min_max(Pos2::new(0.0, 0.0), Pos2::new(1.0, 1.0)),
+                Color32::WHITE,
+            );
+        }
+
+        // Visible millisecond range
+        let vis_start_ms = (state.scroll_px as f64 * pixel_ms).round() as i32;
+        let vis_end_ms = ((state.scroll_px as f64 + canvas_w as f64) * pixel_ms).round() as i32;
+        let vis_range = TimeRange::new(vis_start_ms.max(0), vis_end_ms.max(vis_start_ms + 1));
+
+        let ms_to_x = |ms: i32| -> f32 {
+            rect.left() + ((ms as f64 / pixel_ms) - state.scroll_px as f64) as f32
+        };
+        let x_to_ms = |x: f32| -> i32 {
+            (((x - rect.left()) as f64 + state.scroll_px as f64) * pixel_ms)
+                .round()
+                .max(0.0) as i32
+        };
+
+        // Paint markers in Z-order
+        let markers = if ctx.karaoke_mode {
+            ctx.audio_karaoke_timing.get_markers(vis_range)
+        } else {
+            ctx.audio_dialogue_timing.get_markers(vis_range)
+        };
+
+        for m in &markers {
+            let x = ms_to_x(m.position);
+            if x < rect.left() - 8.0 || x > rect.right() + 8.0 {
+                continue;
+            }
+            let c = color_to_egui_opaque(m.color);
+            match m.kind {
+                MarkerKind::Seconds => {
+                    painter.line_segment(
+                        [Pos2::new(x, rect.top()), Pos2::new(x, rect.bottom())],
+                        Stroke::new(1.0, Color32::from_rgba_unmultiplied(c.r(), c.g(), c.b(), 80)),
+                    );
+                    let sec_txt = Time::new(m.position).ass_formatted(false);
+                    painter.text(
+                        Pos2::new(x + 2.0, rect.top() + 2.0),
+                        egui::Align2::LEFT_TOP,
+                        sec_txt,
+                        FontId::monospace(10.0),
+                        Color32::from_rgba_unmultiplied(220, 230, 245, 190),
+                    );
+                }
+                MarkerKind::VideoPosition => {
+                    let w_px = ((m.width as f64 / pixel_ms) as f32).max(2.0);
+                    painter.rect_filled(
+                        Rect::from_min_size(Pos2::new(x, rect.top()), Vec2::new(w_px, rect.height())),
+                        0.0,
+                        Color32::from_rgba_unmultiplied(255, 255, 255, 45),
+                    );
+                    painter.line_segment(
+                        [Pos2::new(x, rect.top()), Pos2::new(x, rect.bottom())],
+                        Stroke::new(1.5, Color32::WHITE),
+                    );
+                }
+                MarkerKind::Keyframe => {
+                    painter.line_segment(
+                        [Pos2::new(x, rect.top()), Pos2::new(x, rect.bottom())],
+                        Stroke::new(1.5, c),
+                    );
+                }
+                MarkerKind::InactiveLine => {
+                    painter.line_segment(
+                        [Pos2::new(x, rect.top()), Pos2::new(x, rect.bottom())],
+                        Stroke::new(1.0, Color32::from_rgba_unmultiplied(c.r(), c.g(), c.b(), 150)),
+                    );
+                }
+                MarkerKind::LineStart | MarkerKind::LineEnd | MarkerKind::Syllable => {
+                    painter.line_segment(
+                        [Pos2::new(x, rect.top()), Pos2::new(x, rect.bottom())],
+                        Stroke::new(2.0, c),
+                    );
+                    // Draw triangular feet at top & bottom
+                    let foot = 7.0;
+                    if matches!(m.feet, MarkerFeet::Right | MarkerFeet::Both) {
+                        painter.add(Shape::convex_polygon(
+                            vec![
+                                Pos2::new(x, rect.top()),
+                                Pos2::new(x + foot, rect.top()),
+                                Pos2::new(x, rect.top() + foot),
+                            ],
+                            c,
+                            Stroke::NONE,
+                        ));
+                        painter.add(Shape::convex_polygon(
+                            vec![
+                                Pos2::new(x, rect.bottom()),
+                                Pos2::new(x + foot, rect.bottom()),
+                                Pos2::new(x, rect.bottom() - foot),
+                            ],
+                            c,
+                            Stroke::NONE,
+                        ));
+                    }
+                    if matches!(m.feet, MarkerFeet::Left | MarkerFeet::Both) {
+                        painter.add(Shape::convex_polygon(
+                            vec![
+                                Pos2::new(x, rect.top()),
+                                Pos2::new(x - foot, rect.top()),
+                                Pos2::new(x, rect.top() + foot),
+                            ],
+                            c,
+                            Stroke::NONE,
+                        ));
+                        painter.add(Shape::convex_polygon(
+                            vec![
+                                Pos2::new(x, rect.bottom()),
+                                Pos2::new(x - foot, rect.bottom()),
+                                Pos2::new(x, rect.bottom() - foot),
+                            ],
+                            c,
+                            Stroke::NONE,
+                        ));
+                    }
+                }
+            }
+        }
+
+        // Karaoke syllable labels overlaid on canvas
+        if ctx.karaoke_mode {
+            let labels = ctx.audio_karaoke_timing.get_labels(vis_range);
+            for lbl in &labels {
+                let x0 = ms_to_x(lbl.range.begin()).max(rect.left());
+                let x1 = ms_to_x(lbl.range.end()).min(rect.right());
+                if x1 > x0 + 8.0 {
+                    painter.text(
+                        Pos2::new((x0 + x1) * 0.5, rect.bottom() - 16.0),
+                        egui::Align2::CENTER_CENTER,
+                        &lbl.text,
+                        FontId::proportional(13.0),
+                        Color32::from_rgb(255, 245, 160),
+                    );
+                }
+            }
+        }
+
+        // Live playback cursor
+        if let Some(pos_ms) = playback_pos_ms {
+            let px = ms_to_x(pos_ms as i32);
+            if px >= rect.left() && px <= rect.right() {
+                painter.line_segment(
+                    [Pos2::new(px, rect.top()), Pos2::new(px, rect.bottom())],
+                    Stroke::new(2.0, Color32::from_rgb(255, 255, 100)),
+                );
+            }
+        }
+
+        // Pointer timing interactions (Left click/drag, Right click, Mouse wheel scroll)
+        let sensitivity_ms = (8.0 * pixel_ms).round().max(15.0) as i32;
+        let snap_range_ms = (10.0 * pixel_ms).round().max(20.0) as i32;
+        let mods = ui.ctx().input(|i| i.modifiers);
+
+        if response.hovered() {
+            let scroll_delta = ui.ctx().input(|i| i.raw_scroll_delta);
+            if scroll_delta.x.abs() > 0.1 || scroll_delta.y.abs() > 0.1 {
+                let delta_px = if scroll_delta.x.abs() > scroll_delta.y.abs() {
+                    -scroll_delta.x
+                } else {
+                    -scroll_delta.y
+                };
+                state.scroll_px = (state.scroll_px + delta_px.round() as i32).clamp(0, total_px.max(0));
+                ctx.audio_scroll_offset_px = state.scroll_px;
+            }
+        }
+
+        if let Some(pos) = response.interact_pointer_pos() {
+            let click_ms = x_to_ms(pos.x);
+            if response.clicked_by(egui::PointerButton::Primary)
+                || response.drag_started_by(egui::PointerButton::Primary)
+            {
+                if ctx.karaoke_mode {
+                    state.dragging_karaoke = ctx.audio_karaoke_timing.on_left_click(
+                        click_ms,
+                        mods.ctrl || mods.command,
+                        sensitivity_ms,
+                    );
+                } else {
+                    state.dragging_dialogue = ctx.audio_dialogue_timing.on_left_click(
+                        click_ms,
+                        mods.ctrl || mods.command,
+                        mods.alt,
+                        sensitivity_ms,
+                        snap_range_ms,
+                    );
+                }
+                let primary = ctx.active_audio_primary_range();
+                ctx.audio.set_primary_range(primary);
+                state.invalidate();
+            } else if response.dragged_by(egui::PointerButton::Primary) {
+                if ctx.karaoke_mode && !state.dragging_karaoke.is_empty() {
+                    ctx.audio_karaoke_timing
+                        .on_marker_drag(&state.dragging_karaoke, click_ms);
+                    state.invalidate();
+                } else if !state.dragging_dialogue.is_empty() {
+                    ctx.audio_dialogue_timing.on_marker_drag(
+                        &state.dragging_dialogue,
+                        click_ms,
+                        snap_range_ms,
+                    );
+                    state.invalidate();
+                }
+                let primary = ctx.active_audio_primary_range();
+                ctx.audio.set_primary_range(primary);
+            } else if response.clicked_by(egui::PointerButton::Secondary) {
+                if !ctx.karaoke_mode {
+                    let _ = ctx.audio_dialogue_timing.on_right_click(click_ms, snap_range_ms);
+                    let primary = ctx.active_audio_primary_range();
+                    ctx.audio.set_primary_range(primary);
+                    if ctx.audio_autocommit {
+                        ctx.commit_audio_timing();
+                    }
+                    state.invalidate();
+                }
+            }
+        }
+
+        if response.drag_stopped() {
+            if ctx.audio_autocommit
+                && (!state.dragging_dialogue.is_empty() || !state.dragging_karaoke.is_empty())
+            {
+                ctx.commit_audio_timing();
+            }
+            state.dragging_dialogue.clear();
+            state.dragging_karaoke.clear();
+        }
+
+        // Right-side Zoom & Volume controls
+        ui.vertical(|ui| {
+            ui.set_width(110.0);
+            ui.label(RichText::new("H-Zoom").small());
+            if ui
+                .add(
+                    egui::Slider::new(&mut state.horiz_zoom, MIN_ZOOM_LEVEL..=MAX_ZOOM_LEVEL)
+                        .show_value(false),
+                )
+                .changed()
+            {
+                state.invalidate();
+            }
+            ui.label(RichText::new("V-Zoom").small());
+            if ui
+                .add(
+                    egui::Slider::new(&mut state.vert_zoom, 0.2..=6.0)
+                        .logarithmic(true)
+                        .show_value(false),
+                )
+                .changed()
+            {
+                if ctx.audio_vertical_link {
+                    state.volume_pct = (state.vert_zoom * 100.0).clamp(0.0, 400.0);
+                    ctx.audio.set_volume(state.volume_pct as f64 / 100.0);
+                }
+                state.invalidate();
+            }
+            ui.label(RichText::new(format!("Vol {:.0}%", state.volume_pct)).small());
+            if ui
+                .add(egui::Slider::new(&mut state.volume_pct, 0.0..=200.0).show_value(false))
+                .changed()
+            {
+                ctx.audio.set_volume(state.volume_pct as f64 / 100.0);
+                if ctx.audio_vertical_link {
+                    state.vert_zoom = (state.volume_pct / 100.0).clamp(0.2, 6.0);
+                    state.invalidate();
+                }
+            }
+            let mut vlink = ctx.audio_vertical_link;
+            if ui.checkbox(&mut vlink, "Link").changed() {
+                triggered_cmd = Some("audio/opt/vertical_link".to_string());
+            }
+        });
+    });
+
+    // Horizontal timeline scrollbar
+    ui.horizontal(|ui| {
+        let max_scroll = total_px.max(1);
+        ui.label(RichText::new("Scroll:").small());
+        let mut s_val = state.scroll_px;
+        if ui
+            .add(
+                egui::Slider::new(&mut s_val, 0..=max_scroll)
+                    .show_value(false),
+            )
+            .changed()
+        {
+            state.scroll_px = s_val;
+            ctx.audio_scroll_offset_px = s_val;
+        }
+        let primary = ctx.active_audio_primary_range();
+        ui.label(
+            RichText::new(format!(
+                "{} -> {} ({:.2}s)",
+                Time::new(primary.begin()).ass_formatted(false),
+                Time::new(primary.end()).ass_formatted(false),
+                primary.length() as f64 / 1000.0
+            ))
+            .monospace()
+            .small(),
+        );
+    });
+
+    // Karaoke syllable split/join bar when Karaoke Mode is enabled
+    if ctx.karaoke_mode {
+        ui.separator();
+        ui.horizontal_wrapped(|ui| {
+            ui.label(RichText::new("Karaoke:").strong().small());
+            let cur_tag = ctx.audio_karaoke_timing.tag_type().to_string();
+            for tag in ["\\k", "\\kf", "\\ko"] {
+                if ui.selectable_label(cur_tag == tag, tag).clicked() {
+                    ctx.audio_karaoke_timing.set_tag_type(tag);
+                }
+            }
+            ui.separator();
+            let syl_count = ctx.audio_karaoke_timing.karaoke().len();
+            let cur_syl = ctx.audio_karaoke_timing.current_syllable();
+            for i in 0..syl_count {
+                let text = ctx
+                    .audio_karaoke_timing
+                    .karaoke()
+                    .syllables()
+                    .get(i)
+                    .map(|s| s.text.clone())
+                    .unwrap_or_default();
+                let label = if text.is_empty() {
+                    format!("[{i}]")
+                } else {
+                    text
+                };
+                if ui.selectable_label(i == cur_syl, label).clicked() {
+                    ctx.audio_karaoke_timing.set_current_syllable(i);
+                    let r = ctx.active_audio_primary_range();
+                    ctx.audio.set_primary_range(r);
+                    state.invalidate();
+                }
+            }
+            ui.separator();
+            if ui.small_button("Split").clicked() {
+                let split_byte = ctx
+                    .audio_karaoke_timing
+                    .karaoke()
+                    .syllables()
+                    .get(cur_syl)
+                    .and_then(|s| {
+                        let chars: Vec<(usize, char)> = s.text.char_indices().collect();
+                        if chars.len() >= 2 {
+                            Some(chars[chars.len() / 2].0)
+                        } else {
+                            None
+                        }
+                    });
+                if let Some(bpos) = split_byte {
+                    ctx.audio_karaoke_timing.split_syllable(cur_syl, bpos);
+                    state.invalidate();
+                }
+            }
+            if ui
+                .add_enabled(cur_syl > 0, egui::Button::new("Join Prev").small())
+                .clicked()
+            {
+                ctx.audio_karaoke_timing.join_syllable(cur_syl);
+                state.invalidate();
+            }
+            if ui.small_button("Apply Karaoke").clicked() {
+                ctx.commit_audio_timing();
+                state.invalidate();
+            }
+        });
+    }
+
+    triggered_cmd
+}

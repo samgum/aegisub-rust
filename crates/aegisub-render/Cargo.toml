@@ -1,0 +1,27 @@
+[package]
+name = "aegisub-render"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+homepage.workspace = true
+description = "Pure-Rust ASS subtitle renderer, overflow checker, and cross-platform fonts collector for aegisub-rust"
+rust-version.workspace = true
+
+[dependencies]
+aegisub-core.workspace = true
+aegisub-ass.workspace = true
+aegisub-video.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+parking_lot.workspace = true
+lru.workspace = true
+ab_glyph.workspace = true
+fontdb.workspace = true
+tiny-skia.workspace = true
+zip.workspace = true
+tracing.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true

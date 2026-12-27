@@ -1,0 +1,53 @@
+[package]
+name = "aegisub-app"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+homepage.workspace = true
+description = "Cross-platform GUI application for aegisub-rust (Windows, macOS, Linux, Android)"
+rust-version.workspace = true
+
+[lib]
+name = "aegisub_app"
+crate-type = ["cdylib", "rlib"]
+
+[[bin]]
+name = "aegisub-rust"
+path = "src/main.rs"
+required-features = ["desktop"]
+
+[features]
+default = ["desktop"]
+desktop = ["dep:rfd"]
+android = ["dep:android-activity", "eframe/android-game-activity"]
+
+[dependencies]
+aegisub-core.workspace = true
+aegisub-ass.workspace = true
+aegisub-formats.workspace = true
+aegisub-audio.workspace = true
+aegisub-video.workspace = true
+aegisub-render.workspace = true
+aegisub-collab.workspace = true
+aegisub-ai.workspace = true
+aegisub-tools.workspace = true
+aegisub-i18n.workspace = true
+aegisub-automation.workspace = true
+aegisub-commands.workspace = true
+
+egui.workspace = true
+egui_extras.workspace = true
+eframe.workspace = true
+rfd = { workspace = true, optional = true }
+android-activity = { version = "0.6", features = ["game-activity"], optional = true }
+
+serde.workspace = true
+serde_json.workspace = true
+parking_lot.workspace = true
+tokio.workspace = true
+tracing.workspace = true
+tracing-subscriber.workspace = true
+
+[target.'cfg(target_os = "linux")'.dependencies]
+eframe = { version = "0.29", default-features = false, features = ["x11", "wayland"] }
