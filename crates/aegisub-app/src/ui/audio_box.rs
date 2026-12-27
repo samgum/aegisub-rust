@@ -320,15 +320,16 @@ pub fn show_audio_box(
         }
 
         // Visible millisecond range
-        let vis_start_ms = (state.scroll_px as f64 * pixel_ms).round() as i32;
-        let vis_end_ms = ((state.scroll_px as f64 + canvas_w as f64) * pixel_ms).round() as i32;
+        let scroll_px_snapshot = state.scroll_px;
+        let vis_start_ms = (scroll_px_snapshot as f64 * pixel_ms).round() as i32;
+        let vis_end_ms = ((scroll_px_snapshot as f64 + canvas_w as f64) * pixel_ms).round() as i32;
         let vis_range = TimeRange::new(vis_start_ms.max(0), vis_end_ms.max(vis_start_ms + 1));
 
         let ms_to_x = |ms: i32| -> f32 {
-            rect.left() + ((ms as f64 / pixel_ms) - state.scroll_px as f64) as f32
+            rect.left() + ((ms as f64 / pixel_ms) - scroll_px_snapshot as f64) as f32
         };
         let x_to_ms = |x: f32| -> i32 {
-            (((x - rect.left()) as f64 + state.scroll_px as f64) * pixel_ms)
+            (((x - rect.left()) as f64 + scroll_px_snapshot as f64) * pixel_ms)
                 .round()
                 .max(0.0) as i32
         };

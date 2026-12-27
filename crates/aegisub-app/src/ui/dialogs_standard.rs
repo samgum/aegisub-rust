@@ -921,8 +921,9 @@ fn show_color_picker_dialog(
             3 => format!("{{\\3c{}}}", c.ass_override_formatted()),
             _ => format!("{{\\4c{}}}", c.ass_override_formatted()),
         };
+        let cursor_pos = ctx.edit_cursor_pos;
         if let Some(ev) = ctx.active_line_mut() {
-            let pos = ctx.edit_cursor_pos.min(ev.text.len());
+            let pos = cursor_pos.min(ev.text.len());
             if ev.text.is_char_boundary(pos) {
                 ev.text.insert_str(pos, &tag);
             } else {
