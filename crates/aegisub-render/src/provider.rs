@@ -424,7 +424,7 @@ impl PureRustSubtitlesProvider {
         let max_blur = evaluated
             .runs
             .iter()
-            .map(|r| r.state.blur.max(r.state.be as f64 * 0.7))
+            .map(|r| r.state().blur.max(r.state().be as f64 * 0.7))
             .fold(0.0_f64, f64::max);
 
         let needs_layer = max_blur > 0.05 || clip_mask.is_some();
@@ -450,7 +450,7 @@ impl PureRustSubtitlesProvider {
 
         // Render opaque box (BorderStyle 3 or 4) if applicable.
         if (base_style.borderstyle == 3 || base_style.borderstyle == 4) && max_visual_w > 0.0 {
-            let first_state = &evaluated.runs[0].state;
+            let first_state = evaluated.runs[0].state();
             let pad_x = first_state.xbord * border_scale_x;
             let pad_y = first_state.ybord * border_scale_y;
             let box_left = match h_align {
@@ -1804,6 +1804,14 @@ enum EvaluatedRun {
         scale: u32,
         state: RunState,
     },
+}
+
+impl EvaluatedRun {
+    fn state(&self) -> &RunState {
+        match self {
+            Self::Text { state, .. } | Self::Drawing { state, .. } => state,
+        }
+    }
 }
 
 #[derive(Debug, Clone)]
