@@ -47,12 +47,14 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y libasound2-dev libxkbcommon-dev libxkbcommon-x11-0 libwayland-dev libgtk-3-dev \
             libgl1-mesa-dev libgl1-mesa-dri libxcb-render0-dev libxcb-shape0-dev \
-            libxcb-xfixes0-dev pkg-config xvfb xauth ffmpeg desktop-file-utils dpkg-dev libicu-dev zlib1g-dev libboost-dev
+            libxcb-xfixes0-dev pkg-config xvfb xauth ffmpeg desktop-file-utils dpkg-dev libicu-dev zlib1g-dev libboost-dev libass9
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: clippy
       - uses: Swatinem/rust-cache@v2
       - name: Run all unit and integration tests
+        env:
+          AEGISUB_REQUIRE_LIBASS: "1"
         run: cargo test --workspace --all-targets --no-fail-fast
       - name: Run Clippy
         if: "!cancelled()"

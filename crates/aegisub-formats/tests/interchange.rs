@@ -72,8 +72,6 @@ fn dispatch_disk_readers_and_writers_with_non_ascii_paths() {
                             (event.start.ms() - original.start.ms()).abs() <= 40,
                             "{ext}"
                         );
-                    }
-                    if ext != "txt" {
                         assert!((event.end.ms() - original.end.ms()).abs() <= 40, "{ext}");
                     }
                 }
@@ -322,4 +320,39 @@ fn subrip_accepts_mixed_decimal_separators_and_tabs() {
         (file.events[0].start.ms(), file.events[0].end.ms()),
         (1250, 2650)
     );
+}
+
+#[test]
+fn media_clock_applies_frame_rate_multiplier_subframes_and_tick_units() {
+    let mut file = AssFile::new();
+    let media = r#"<tt xmlns:ttp="http://www.w3.org/ns/ttml#parameter"
+        ttp:frameRate="30" ttp:frameRateMultiplier="1000 1001" ttp:subFrameRate="2" ttp:tickRate="10000000">
+        <body><p begin="10000000t" end="35000000t"><span begin="00:00:01:00.0" dur="15f">甲</span></p>
+        <p begin="120f" dur="30f">乙</p><p begin="00:00:06:01.1" dur="500ms">丙</p></body></tt>"#;
+    TtmlSubtitleFormat
+        .read_str(&mut file, media, &Framerate::default())
+        .unwrap();
+    let times = file
+        .events
+        .iter()
+        .map(|l| (l.start.ms(), l.end.ms()))
+        .collect::<Vec<_>>();
+    assert_eq!(times, [(1000, 3500), (4004, 5005), (6050, 6550)]);
+    assert_eq!(file.events[0].text, r"{\kf50}甲");
+    let fallback =
+        r#"<tt frameRate="25" subFrameRate="4"><body><p begin="150t" dur="50t">字</p></body></tt>"#;
+    TtmlSubtitleFormat
+        .read_str(&mut file, fallback, &Framerate::default())
+        .unwrap();
+    assert_eq!(
+        (file.events[0].start.ms(), file.events[0].end.ms()),
+        (1500, 2000)
+    );
+    assert!(TtmlSubtitleFormat
+        .read_str(
+            &mut file,
+            &fallback.replace("25", "0"),
+            &Framerate::default()
+        )
+        .is_err());
 }

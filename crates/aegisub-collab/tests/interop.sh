@@ -18,7 +18,7 @@ g++ -std=c++20 -O1 -ffunction-sections -fdata-sections \
     crates/aegisub-collab/tests/upstream_peer.cpp \
     "$upstream"/libaegisub/collab/{crypto,protocol,permissions}.cpp \
     "$upstream"/libaegisub/common/cajun/{elements,reader,writer}.cpp \
-    "$upstream/libaegisub/ass/time.cpp" "$upstream/src/collab_state.cpp" \
+    "$upstream/libaegisub/common/color.cpp" "$upstream/libaegisub/ass/time.cpp" "$upstream/src/collab_state.cpp" \
     "$upstream/tests/support/collab_sync_stubs.cpp" \
     -Wl,--gc-sections -licuuc -lz -pthread -o "$scratch/peer"
 

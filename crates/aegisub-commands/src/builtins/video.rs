@@ -154,19 +154,16 @@ pub fn register(reg: &mut CommandRegistry) {
         "Cycle active subtitles provider",
         "Cycle through the available subtitles providers",
         None,
-        CommandFlags::NORMAL,
-        None,
+        CommandFlags::VALIDATE,
+        Some(|_| aegisub_render::PureRustSubtitlesProvider::libass_available()),
         None,
         |ctx| {
-            let idx = SUBTITLES_PROVIDERS
-                .iter()
-                .position(|&p| p == ctx.active_subs_provider_name)
-                .map(|i| (i + 1) % SUBTITLES_PROVIDERS.len())
-                .unwrap_or(0);
-            let next = SUBTITLES_PROVIDERS[idx].to_string();
-            ctx.active_subs_provider_name = next.clone();
-            ctx.set_string_option("Subtitle/Provider", next.clone());
-            ctx.set_status(format!("Subtitles provider set to {next}"));
+            let next = SUBTITLES_PROVIDERS[usize::from(!ctx.subs_provider.using_libass())];
+            if ctx.select_subtitle_provider(next) {
+                ctx.set_status(format!("Subtitles provider set to {next}"));
+            } else {
+                ctx.set_status("libass unavailable. Using PureRust (tiny-skia).");
+            }
             Ok(())
         },
     );

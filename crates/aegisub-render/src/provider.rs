@@ -9,6 +9,8 @@ use std::sync::Arc;
 
 mod effects;
 mod face;
+#[cfg(any(target_os = "windows", target_os = "macos", target_os = "linux"))]
+mod native;
 mod overlay;
 use aegisub_ass::{
     parse_alpha_hex, AssDialogue, AssDialogueBlock, AssFile, AssOverrideTag, AssStyle,
@@ -153,6 +155,8 @@ impl Default for LoadedScript {
 /// Includes Noto Sans CJK SC for missing fonts and missing characters.
 pub struct PureRustSubtitlesProvider {
     fonts: Arc<FontResolver>,
+    #[cfg(any(target_os = "windows", target_os = "macos", target_os = "linux"))]
+    native: Option<parking_lot::Mutex<native::Renderer>>,
     overlay: parking_lot::Mutex<Option<Arc<overlay::Window>>>,
     script: LoadedScript,
 }
@@ -175,6 +179,8 @@ impl PureRustSubtitlesProvider {
         }
         Self {
             fonts: Arc::new(FontResolver::new(system_db)),
+            #[cfg(any(target_os = "windows", target_os = "macos", target_os = "linux"))]
+            native: None,
             overlay: Default::default(),
             script: LoadedScript::default(),
         }
@@ -184,9 +190,54 @@ impl PureRustSubtitlesProvider {
     pub fn without_system_fonts() -> Self {
         Self {
             fonts: Arc::new(FontResolver::new(Database::new())),
+            #[cfg(any(target_os = "windows", target_os = "macos", target_os = "linux"))]
+            native: None,
             overlay: Default::default(),
             script: LoadedScript::default(),
         }
+    }
+
+    /// Whether the desktop loader can resolve every required libass symbol.
+    pub fn libass_available() -> bool {
+        #[cfg(any(target_os = "windows", target_os = "macos", target_os = "linux"))]
+        {
+            native::available()
+        }
+        #[cfg(not(any(target_os = "windows", target_os = "macos", target_os = "linux")))]
+        {
+            false
+        }
+    }
+
+    /// True only when a live libass renderer has accepted the current script.
+    pub fn using_libass(&self) -> bool {
+        #[cfg(any(target_os = "windows", target_os = "macos", target_os = "linux"))]
+        {
+            self.native.is_some()
+        }
+        #[cfg(not(any(target_os = "windows", target_os = "macos", target_os = "linux")))]
+        {
+            false
+        }
+    }
+
+    /// Keep the pure renderer ready if a library, renderer or script fails to load.
+    pub fn set_libass_enabled(&mut self, enabled: bool, file: &AssFile) -> bool {
+        #[cfg(any(target_os = "windows", target_os = "macos", target_os = "linux"))]
+        if enabled != self.using_libass() {
+            self.native = None;
+            if enabled {
+                self.load_subtitles(file, None);
+                self.native = native::Renderer::new(&self.fonts).and_then(|mut renderer| {
+                    renderer
+                        .reload(file, &self.script.events)
+                        .then(|| parking_lot::Mutex::new(renderer))
+                });
+            }
+            *self.overlay.get_mut() = None;
+        }
+        let _ = file;
+        self.using_libass() == enabled
     }
 
     /// Share the current system, registered and attachment fonts with a text
@@ -195,6 +246,8 @@ impl PureRustSubtitlesProvider {
     pub fn measurement_snapshot(&self) -> Self {
         Self {
             fonts: Arc::clone(&self.fonts),
+            #[cfg(any(target_os = "windows", target_os = "macos", target_os = "linux"))]
+            native: None,
             overlay: Default::default(),
             script: LoadedScript::default(),
         }
@@ -230,6 +283,20 @@ impl PureRustSubtitlesProvider {
             .max(0.001);
         preview.script.play_res_x = (width as f64 / zoom).ceil() as i32;
         preview.script.play_res_y = (height as f64 / zoom).ceil() as i32;
+        #[cfg(any(target_os = "windows", target_os = "macos", target_os = "linux"))]
+        if let Some(native) = &self.native {
+            let mut sample = AssFile::new();
+            sample.load_default_with_resolution(
+                false,
+                Some((preview.script.play_res_x, preview.script.play_res_y)),
+            );
+            centered.update_data();
+            sample.styles[0] = centered.clone();
+            sample.events.push(line.clone());
+            if let Some(image) = native.lock().preview(&sample, size) {
+                return Some(image);
+            }
+        }
         preview.script.styles.insert("default".into(), centered);
         preview.script.events.push(line);
         preview
@@ -239,6 +306,10 @@ impl PureRustSubtitlesProvider {
 
     /// Load raw TTF/OTF/TTC font bytes directly into this provider.
     pub fn load_font_data(&mut self, data: Vec<u8>) {
+        #[cfg(any(target_os = "windows", target_os = "macos", target_os = "linux"))]
+        if let Some(native) = &mut self.native {
+            native.get_mut().register_font(&data);
+        }
         Arc::make_mut(&mut self.fonts).add_font(data);
         *self.overlay.get_mut() = None;
     }
@@ -293,6 +364,16 @@ impl PureRustSubtitlesProvider {
         resolution: (u32, u32),
         disable_wrap: bool,
     ) -> RenderedBounds {
+        #[cfg(any(target_os = "windows", target_os = "macos", target_os = "linux"))]
+        if let Some(native) = &self.native {
+            if let Some(bounds) =
+                native
+                    .lock()
+                    .bounds(time_ms, resolution, Some((line, disable_wrap)))
+            {
+                return bounds;
+            }
+        }
         let Some(mut canvas) = Pixmap::new(resolution.0, resolution.1) else {
             return RenderedBounds::default();
         };
@@ -1433,7 +1514,22 @@ impl SubtitlesProvider for PureRustSubtitlesProvider {
                 .collect(),
         };
 
-        FontResolver::sync(&mut self.fonts, &file.attachments);
+        let _fonts_changed = FontResolver::sync(&mut self.fonts, &file.attachments);
+        #[cfg(any(target_os = "windows", target_os = "macos", target_os = "linux"))]
+        if let Some(renderer) = self.native.take() {
+            // New fonts require a fresh library and renderer; ordinary edits
+            // replace just the track, keeping fontconfig and glyph caches hot.
+            let renderer = if _fonts_changed {
+                native::Renderer::new(&self.fonts)
+            } else {
+                Some(renderer.into_inner())
+            };
+            self.native = renderer.and_then(|mut renderer| {
+                renderer
+                    .reload(file, &events)
+                    .then(|| parking_lot::Mutex::new(renderer))
+            });
+        }
         *self.overlay.get_mut() = None;
 
         self.script = LoadedScript {
@@ -1450,10 +1546,23 @@ impl SubtitlesProvider for PureRustSubtitlesProvider {
         if frame.is_empty() {
             return;
         }
-        self.blend_at(frame, (time_sec * 1000.0 + 1e-6).floor() as i32);
+        let time_ms = (time_sec * 1000.0 + 1e-6).floor() as i32;
+        #[cfg(any(target_os = "windows", target_os = "macos", target_os = "linux"))]
+        if let Some(native) = &self.native {
+            native.lock().render(frame, time_ms);
+            return;
+        }
+        self.blend_at(frame, time_ms);
     }
 
     fn get_rendered_bounds(&self, time_sec: f64, width: u32, height: u32) -> RenderedBounds {
+        #[cfg(any(target_os = "windows", target_os = "macos", target_os = "linux"))]
+        if let Some(native) = &self.native {
+            let time_ms = (time_sec * 1000.0 + 1e-6).floor() as i32;
+            if let Some(bounds) = native.lock().bounds(time_ms, (width, height), None) {
+                return bounds;
+            }
+        }
         let Some(pixmap) = self.render_to_pixmap(time_sec, width, height) else {
             return RenderedBounds::default();
         };
@@ -2082,6 +2191,53 @@ mod tests {
         d.text = text.to_string();
         file.events.push(d);
         file
+    }
+
+    #[test]
+    fn desktop_libass_renders_bundled_cjk_and_switches_back() {
+        let mut file = make_test_file(r"{\an5\pos(320,180)\bord0\shad0}简體あ");
+        file.styles[0].font = "Noto Sans CJK SC".into();
+        file.styles[0].primary = Color::rgb(255, 0, 0);
+        let mut provider = PureRustSubtitlesProvider::without_system_fonts();
+        provider.load_subtitles(&file, None);
+        assert!(!provider.using_libass());
+        if !PureRustSubtitlesProvider::libass_available() {
+            assert!(
+                std::env::var_os("AEGISUB_REQUIRE_LIBASS").is_none(),
+                "missing required libass ABI 9"
+            );
+            assert!(!provider.set_libass_enabled(true, &file));
+            assert!(!provider.using_libass());
+            assert!(provider.get_rendered_bounds(1.0, 640, 360).has_pixels);
+            return;
+        }
+        assert!(provider.set_libass_enabled(true, &file));
+        assert!(provider.using_libass());
+        let bounds = provider.get_rendered_bounds(1.0, 640, 360);
+        assert!(
+            bounds.has_pixels && bounds.width() > 60 && bounds.height() > 16,
+            "{bounds:?}"
+        );
+        let isolated = provider.isolated_bounds(&file.events[0], 1000, (640, 360), false);
+        assert_eq!(bounds, isolated);
+        let mut frame = VideoFrame::new(640, 360);
+        provider.render(&mut frame, 1.0);
+        assert!(frame.data.chunks_exact(4).any(|p| p[0] == 0 && p[2] > 220));
+        let preview = provider
+            .render_style_preview(&file.styles[0], "漢字", (320, 100), 1.0)
+            .unwrap();
+        assert!(preview.chunks_exact(4).any(|p| p[0] > 220 && p[2] == 0));
+        file.events[0].text = r"{\an7\pos(60,40)\bord0\shad0\p1}m 0 0 l 40 0 40 20 0 20".into();
+        provider.load_subtitles(&file, None);
+        assert!(provider.using_libass());
+        let vector = provider.get_rendered_bounds(0.5, 640, 360);
+        assert!(
+            (vector.left - 60).abs() <= 1 && (vector.width() - 40).abs() <= 2,
+            "{vector:?}"
+        );
+        assert!(provider.set_libass_enabled(false, &file));
+        assert!(!provider.using_libass());
+        assert!(provider.get_rendered_bounds(0.5, 640, 360).has_pixels);
     }
 
     #[test]

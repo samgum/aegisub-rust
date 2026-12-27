@@ -208,7 +208,13 @@ pub fn apply_preferences(ctx: &mut AppContext, state: &PreferencesState) {
             .max(1) as usize,
     };
     ctx.overflow_checker.set_config(overflow_cfg);
-    ctx.set_status("Preferences applied");
+    let provider = ctx.options.get_string("Subtitle/Provider")
+        .unwrap_or(aegisub_commands::SUBTITLES_PROVIDERS[0]).to_owned();
+    if ctx.select_subtitle_provider(&provider) {
+        ctx.set_status(tr("Preferences applied"));
+    } else {
+        ctx.set_status("Requested renderer unavailable. Using PureRust (tiny-skia).");
+    }
 }
 
 /// Render the Preferences treebook window when open.
@@ -492,13 +498,24 @@ fn show_pref_page(ui: &mut Ui, state: &mut PreferencesState, registry: &CommandR
                 ui,
                 "Fast jump step (frames):",
             );
-            opt_string(
-                opts,
-                "Subtitle/Provider",
-                "PureRust (tiny-skia)",
-                ui,
-                "Subtitle Renderer Provider:",
-            );
+            let [rust, native] = aegisub_commands::SUBTITLES_PROVIDERS;
+            let available = aegisub_render::PureRustSubtitlesProvider::libass_available();
+            let current = opts.get_string("Subtitle/Provider").unwrap_or(rust);
+            let mut choice = if available && current == native { native } else { rust };
+            ui.horizontal_wrapped(|ui| {
+                ui.label(tr("Subtitle Renderer Provider:"));
+                egui::ComboBox::from_id_salt("subtitle-renderer")
+                    .selected_text(choice)
+                    .show_ui(ui, |ui| {
+                        ui.selectable_value(&mut choice, rust, rust);
+                        ui.add_enabled_ui(available, |ui| {
+                            ui.selectable_value(&mut choice, native, native);
+                        });
+                    });
+            });
+            if current != choice {
+                opts.insert("Subtitle/Provider", OptionValue::String(choice.to_owned()));
+            }
         }
         PrefPage::Interface => {
             opt_int(

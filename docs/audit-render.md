@@ -15,6 +15,14 @@
 | 播放 | 空字幕时仍分配并扫描整帧，固定字幕逐帧重新解析、布局、绘制 | `provider/overlay.rs` 只缓存最近的字幕时间区间。空档直接返回，静态区间仅混合有墨迹的行，动画区间保留活动行索引并按时刻绘制。跨边界跳转、分辨率变化、脚本修改、字体重载导致缓存失效 |
 | 超画幅 | 编辑器与网格均无条件按字符数判断，快速宽度估值还受到纵向缩放影响 | 按配置选用字符计数或视频存储分辨率。输入时估算，停笔 150 ms 后在独立画布比较正常和禁用折行的边界。网格在暂停且无键盘输入时每个界面帧处理至多一个未缓存行。参考[上游双通道检查](https://github.com/samgum/Aegisub/blob/17f9fbf/src/subtitle_overflow.cpp) |
 
+## 可选桌面 libass
+
+基线中的首选项和循环命令只改字符串。现在优先使用配置指定且能够加载当前脚本的后端。动态库缺失、必需符号不齐或启动失败时，界面和配置回退到实际使用的 PureRust。没有编译或捆绑外部原生动态库。
+
+- Linux 通过系统加载器查找 `libass.so.9`。Windows 仅从程序目录加载 `libass-9.dll`，依赖搜索限于程序目录和系统目录。macOS 检查应用包 Frameworks、Apple Silicon 与 Intel Homebrew 路径中的 `libass.9.dylib`。Android 不编译动态加载模块。
+- 绑定遵循 [libass 的公共 C 接口](https://github.com/libass/libass/blob/0.17.5/libass/ass.h)。每个原生实例单独管理库、渲染器和轨道。注册脚本字体附件和内嵌 Noto Sans CJK SC。视频、样式预览及单行超画幅测量使用当前渲染器，快速输入时的估算与 Automation 文本度量仍使用纯 Rust。
+- Linux CI 显式安装 `libass9`，并在测试中设置 `AEGISUB_REQUIRE_LIBASS=1`。`desktop_libass_renders_bundled_cjk_and_switches_back` 检查混排墨迹、颜色通道、预览图、单行边界、脚本重载、定位绘图和切回纯 Rust。缺少 ABI 时该环境下必须失败。
+
 ## 验收边界
 
 - 本地只检查源码、字体文件元数据、语法与差异。编译与 Rust 回归测试由 GitHub Actions 执行。`f8e32a9` 的 [Linux 和 Windows 测试步骤](https://github.com/samgum/aegisub-rust/actions/runs/52185288419)覆盖了无系统字体字形测试、卡拉 OK 扫色和超画幅模式切换。在 [1ecfe49 的 Linux 作业](https://github.com/samgum/aegisub-rust/actions/runs/52186223875)中逐项查到 10 个相关测试均通过，包括样式预览、时间区间缓存、同层避让、透视、滤镜、分轴描边和样条。该作业其后的社区自动化检查失败，整次 CI 未通过。

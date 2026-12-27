@@ -2166,6 +2166,7 @@ struct StylePreview {
     size: (u32, u32),
     pixels_per_point: f32,
     commit_id: i32,
+    libass: bool,
     texture: egui::TextureHandle,
 }
 
@@ -2189,6 +2190,7 @@ fn show_style_preview(
     let fresh = cache.as_ref().is_some_and(|preview| {
         preview.draft == *draft && preview.text == text && preview.size == size
             && preview.pixels_per_point == ppp && preview.commit_id == commit_id
+            && preview.libass == ctx.subs_provider.using_libass()
     });
     if !fresh {
         let Some(rgba) = ctx.subs_provider.render_style_preview(draft, text, size, ppp) else {
@@ -2206,6 +2208,7 @@ fn show_style_preview(
             text: text.to_owned(),
             size,
             pixels_per_point: ppp,
+            libass: ctx.subs_provider.using_libass(),
             commit_id,
             texture,
         });

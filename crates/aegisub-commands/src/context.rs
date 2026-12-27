@@ -333,10 +333,8 @@ impl AppContext {
         let global_hotkeys = options
             .get_bool("Audio/Medusa Timing Hotkeys")
             .unwrap_or(false);
-        let active_subs_provider_name = options
-            .get_string("Subtitle/Provider")
-            .unwrap_or("PureRust (tiny-skia)")
-            .to_string();
+        let prefer_libass = use_system_services
+            && options.get_string("Subtitle/Provider").is_ok_and(|name| name == SUBTITLES_PROVIDERS[1]);
 
         let overflow_cfg = OverflowConfig {
             enabled: options
@@ -363,6 +361,12 @@ impl AppContext {
             PureRustSubtitlesProvider::without_system_fonts()
         };
         subs_provider.load_subtitles(subs.file(), None);
+
+        if prefer_libass {
+            subs_provider.set_libass_enabled(true, subs.file());
+        }
+        let active_subs_provider_name = SUBTITLES_PROVIDERS[usize::from(subs_provider.using_libass())].to_owned();
+        options.insert("Subtitle/Provider", OptionValue::String(active_subs_provider_name.clone()));
 
         let automation = if load_bundled_automation {
             ScriptManager::with_bundled_defaults(Vec::new())
@@ -614,9 +618,29 @@ impl AppContext {
         Ok(target)
     }
 
+    /// Apply the selected renderer to the current script. Keep the visible
+    /// option and cycle command aligned with the backend that actually loaded.
+    pub fn select_subtitle_provider(&mut self, name: &str) -> bool {
+        let previous = self.subs_provider.using_libass();
+        let native = name == SUBTITLES_PROVIDERS[1];
+        self.subs_provider.set_libass_enabled(native, self.subs.file());
+        let loaded = self.subs_provider.using_libass();
+        if previous != loaded {
+            self.overflow_checker.invalidate_all();
+        }
+        let active = SUBTITLES_PROVIDERS[usize::from(loaded)];
+        self.active_subs_provider_name = active.to_owned();
+        self.set_string_option("Subtitle/Provider", active);
+        name == active
+    }
+
     /// Refresh the active subtitle renderer snapshot from `self.subs`.
     pub fn sync_subtitles_provider(&mut self) {
         self.subs_provider.load_subtitles(self.subs.file(), None);
+        if self.active_subs_provider_name == SUBTITLES_PROVIDERS[1] && !self.subs_provider.using_libass() {
+            self.select_subtitle_provider(SUBTITLES_PROVIDERS[0]);
+            self.set_status("libass could not load this script. Using PureRust (tiny-skia).");
+        }
         self.overflow_checker.invalidate_all();
     }
 

@@ -63,12 +63,12 @@ impl FontResolver {
         self.resolved.get_mut().clear();
     }
 
-    pub(super) fn sync(current: &mut Arc<Self>, attachments: &[AssAttachment]) {
+    pub(super) fn sync(current: &mut Arc<Self>, attachments: &[AssAttachment]) -> bool {
         let fonts = attachments
             .iter()
             .filter(|a| a.group() == AssEntryGroup::Font);
         if fonts.clone().eq(&current.attachments) {
-            return;
+            return false;
         }
         let resolver = Arc::make_mut(current);
         resolver.attachments = fonts.cloned().collect();
@@ -77,6 +77,19 @@ impl FontResolver {
             resolver.embedded.load_font_data(attachment.decode_bytes());
         }
         resolver.resolved.get_mut().clear();
+        true
+    }
+
+    #[cfg(any(target_os = "windows", target_os = "macos", target_os = "linux"))]
+    pub(super) fn visit_fonts(&self, mut add: impl FnMut(&str, &[u8])) {
+        for attachment in &self.attachments {
+            add(&attachment.filename, &attachment.decode_bytes());
+        }
+        // Pass a collection once; libass enumerates TTC face indices.
+        for face in self.extra.faces().filter(|face| face.index == 0) {
+            self.extra
+                .with_face_data(face.id, |data, _| add("registered.ttf", data));
+        }
     }
 
     pub(super) fn resolve(&self, state: &RunState) -> Arc<Face> {

@@ -28,6 +28,6 @@ Rust `1d650fa` 以手工表和最长词匹配处理所有输入。单字仅有 1
 ## 可复查的验收
 
 - Windows 自带的 ICU 72.1.0.4 执行已指定的 67.1 规则文件。`python crates/aegisub-tools/tests/verify_icu67.py` 核对了 7,548 个普通映射和 80 条双向整句参考，全部一致。该命令检查参考数据，不运行 Rust。
-- Rust 的 `covers_all_icu67_literal_mappings_and_contexts`、`mixed_dialogue_matches_icu_reference_in_both_directions` 和 `converts_selected_style_only_preserving_raw_ass_and_drawing_bytes` 分别核对规则、整句及 ASS 保护行为。Rust 编译和测试仅在 GitHub Actions 中执行。
+- Rust 的 `covers_all_icu67_literal_mappings_and_contexts`、`mixed_dialogue_matches_icu_reference_in_both_directions` 和 `converts_selected_style_only_preserving_raw_ass_and_drawing_bytes` 分别核对规则、整句及 ASS 保护行为。[87bb8b2 的 Linux 测试日志](https://github.com/samgum/aegisub-rust/actions/runs/52187021887)中这三项及原有回归测试均通过。这证明指定的 7,548 个普通映射和 80 个整句与参考一致。
 - 窗口按上游支持转换方向、全选或已选行、精确样式过滤四个选项。无选择时禁用选中行模式。转换结果列出检查行数、改变行数及改变的纯文本块数。只在实际修改时创建一次撤销记录。未经转换的控制标签采用原始字节回写，避免改写空格或数字格式。
 - 规则按每个纯文本块独立处理。若一个词跨越中间的 ASS 标签，转换器不会跨越标签合并词组。UI 的配置写入和重新启动后的读回仍需在应用层检查。

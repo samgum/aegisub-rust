@@ -115,6 +115,9 @@ pub struct SgmyDialogsState {
     pub tm_custom_end: String,
     pub tm_status: String,
     pub tm_last_lines: Vec<AlignedLine>,
+    timing_plan: Option<super::timing_result::TimingPlan>,
+    timing_source: u8,
+    timing_transcript: String,
 
     // 5. Collaboration
     pub collab_host_open: bool,
@@ -251,6 +254,9 @@ impl Default for SgmyDialogsState {
             tm_custom_end: "0:01:00.00".to_string(),
             tm_status: String::new(),
             tm_last_lines: Vec::new(),
+            timing_plan: None,
+            timing_source: 0,
+            timing_transcript: String::new(),
 
             collab_host_open: false,
             collab_join_open: false,
@@ -1103,7 +1109,22 @@ fn show_ai_timing_dialog(
                 ui.radio_value(&mut st.tm_task_mode, TimingTaskMode::LineForcedAlignment, tr("Line Align"));
                 ui.radio_value(&mut st.tm_task_mode, TimingTaskMode::WordKaraoke, tr("Word Karaoke (\\kf)"));
             });
-            ui.horizontal(|ui| {
+            if st.tm_task_mode != TimingTaskMode::SpeechToSubtitles {
+                ui.horizontal_wrapped(|ui| {
+                    ui.radio_value(&mut st.timing_source,0,tr("All Lines"));
+                    ui.radio_value(&mut st.timing_source,1,tr("Selected lines only"));
+                    ui.radio_value(&mut st.timing_source,2,tr("Transcript"));
+                    if ui.button(tr("Load project text")).clicked() {
+                        st.timing_transcript=ctx.subs.file().events.iter().filter(|d| !d.comment)
+                            .map(AssDialogue::get_stripped_text).filter(|v| !v.trim().is_empty()).collect::<Vec<_>>().join("\n");
+                        st.timing_source=2;
+                    }
+                });
+                if st.timing_source==2 {
+                    ui.add(egui::TextEdit::multiline(&mut st.timing_transcript).desired_width(f32::INFINITY).desired_rows(5));
+                }
+            }
+            ui.horizontal_wrapped(|ui| {
                 ui.label(tr("Range:"));
                 ui.radio_value(&mut st.tm_range_mode, TimingRangeMode::FullTrack, tr("Full Track"));
                 ui.radio_value(&mut st.tm_range_mode, TimingRangeMode::SelectedLines, tr("Selection"));
@@ -1123,9 +1144,10 @@ fn show_ai_timing_dialog(
                 ui.label(tr("Silence search (s):"));
                 ui.add(egui::DragValue::new(&mut st.tm_silence_window_seconds).range(0..=60));
             });
-            ui.horizontal(|ui| {
+            ui.horizontal_wrapped(|ui| {
                 ui.label(tr("Output:"));
                 ui.radio_value(&mut st.tm_output_mode, TimingOutputMode::ReplaceAll, tr("Replace All"));
+                ui.radio_value(&mut st.tm_output_mode, TimingOutputMode::ReplaceInRange, tr("Replace in range"));
                 ui.radio_value(&mut st.tm_output_mode, TimingOutputMode::Append, tr("Append"));
                 ui.radio_value(&mut st.tm_output_mode, TimingOutputMode::UpdateInPlace, tr("Update In-Place"));
             });
@@ -1139,25 +1161,34 @@ fn show_ai_timing_dialog(
                 {
                     if let (Some(runtime), Some(prov)) = (rt, ctx.audio.provider().cloned()) {
                         let dur_ms = ctx.audio.duration_ms().max(1);
-                        let (r_start, r_end) = match st.tm_range_mode {
-                            TimingRangeMode::FullTrack => (0, dur_ms),
-                            TimingRangeMode::SelectedLines => {
-                                let pr = ctx.active_audio_line_range();
-                                (pr.begin() as i64, pr.end() as i64)
-                            }
-                            TimingRangeMode::CustomRange => (
-                                Time::from_ass_str(&st.tm_custom_start).ms() as i64,
-                                Time::from_ass_str(&st.tm_custom_end).ms() as i64,
-                            ),
+                        let bounds = match st.tm_range_mode {
+                            TimingRangeMode::FullTrack => Some((0,dur_ms)),
+                            TimingRangeMode::SelectedLines => super::timing_result::selection_bounds(ctx,dur_ms),
+                            TimingRangeMode::CustomRange => aegisub_ai::parse_time_input_ms(&st.tm_custom_start)
+                                .zip(aegisub_ai::parse_time_input_ms(&st.tm_custom_end)).map(|(s,e)|(s.min(dur_ms),e.min(dur_ms))),
                         };
-                        let target_lines: Vec<(i64, String)> = ctx
-                            .subs
-                            .file()
-                            .events
-                            .iter()
-                            .filter(|e| !e.comment)
-                            .map(|e| (e.id as i64, e.get_stripped_text()))
-                            .collect();
+                        let Some((r_start,r_end))=bounds.filter(|(s,e)|s<e) else {
+                            st.tm_status=tr("Invalid time range");
+                            return;
+                        };
+                        let target_lines:Vec<(i64,String)>=if st.tm_task_mode==TimingTaskMode::SpeechToSubtitles {
+                            Vec::new()
+                        } else if st.timing_source==2 {
+                            st.timing_transcript.lines().map(str::trim).filter(|line|!line.is_empty()).map(|line|(0,line.to_owned())).collect()
+                        } else {
+                            ctx.subs.file().events.iter().enumerate()
+                                .filter(|(i,e)| !e.comment && (st.timing_source==0 || ctx.selection.is_selected(*i)))
+                                .map(|(_,e)|(i64::from(e.id),e.get_stripped_text())).filter(|(_,text)|!text.trim().is_empty()).collect()
+                        };
+                        if (target_lines.is_empty() && st.tm_task_mode!=TimingTaskMode::SpeechToSubtitles)
+                            || (st.tm_output_mode==TimingOutputMode::UpdateInPlace && (target_lines.is_empty() || st.timing_source==2)) {
+                            st.tm_status=tr("No matching source lines");
+                            return;
+                        }
+                        st.tm_last_lines.clear();
+                        st.timing_plan=Some(super::timing_result::TimingPlan{
+                            revision:ctx.subs.commit_id(),range:(r_start,r_end),output:st.tm_output_mode,task:st.tm_task_mode,
+                        });
                         st.ai_busy = true;
                         st.ai_cancel.store(false, Ordering::Relaxed);
                         st.tm_status = "Chunking audio & calling AI timing...".to_string();
@@ -1208,54 +1239,14 @@ fn show_ai_timing_dialog(
             }
         });
 
-    if apply_timed && !st.tm_last_lines.is_empty() {
-        match st.tm_output_mode {
-            TimingOutputMode::ReplaceAll => {
-                ctx.subs.file_mut().events.clear();
-                for al in &st.tm_last_lines {
-                    let mut d = AssDialogue::new();
-                    d.start = Time::new(al.start_ms as i32);
-                    d.end = Time::new(al.end_ms as i32);
-                    d.text = al.text.clone();
-                    ctx.subs.file_mut().events.push(d);
-                }
-            }
-            TimingOutputMode::UpdateInPlace => {
-                for al in &st.tm_last_lines {
-                    if let Some(ev) = ctx
-                        .subs
-                        .file_mut()
-                        .events
-                        .iter_mut()
-                        .find(|e| e.id as i64 == al.source_line_id)
-                    {
-                        ev.start = Time::new(al.start_ms as i32);
-                        ev.end = Time::new(al.end_ms as i32);
-                        if !al.text.is_empty() {
-                            ev.text = al.text.clone();
-                        }
-                    }
-                }
-            }
-            TimingOutputMode::Append | TimingOutputMode::ReplaceInRange => {
-                for al in &st.tm_last_lines {
-                    let mut d = AssDialogue::new();
-                    d.start = Time::new(al.start_ms as i32);
-                    d.end = Time::new(al.end_ms as i32);
-                    d.text = al.text.clone();
-                    ctx.subs.file_mut().events.push(d);
-                }
-            }
+    if apply_timed {
+        if let Some(plan)=st.timing_plan.take() {
+            st.tm_status = match plan.apply(ctx,&st.tm_last_lines) {
+                Ok(n) => format!("{} {n}",tr("Applied lines")),
+                Err(e) => tr(e),
+            };
+            st.tm_last_lines.clear();
         }
-        ctx.subs.commit(
-            "AI timing",
-            CommitType::DIAG_ADDREM | CommitType::DIAG_TIME | CommitType::DIAG_TEXT,
-            None,
-        );
-        ctx.clamp_selection();
-        ctx.sync_subtitles_provider();
-        ctx.sync_audio_timing_from_selection();
-        st.tm_status = format!("Applied {} timed line(s).", st.tm_last_lines.len());
     }
     st.ai_timing_open = open;
 }

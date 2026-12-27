@@ -361,40 +361,87 @@ fn build_effect_label(song_part: &str, role_tag: &str) -> String {
     out
 }
 
-fn parse_paragraph_times(p: &XmlElement) -> Option<(i64, i64)> {
-    let begin_str = p.get_local_attr("begin")?;
-    let begin_ms = parse_ttml_time(begin_str)?;
+/// TTML1 §§6.2 & 10.3.1. The media time base may express both paragraph
+/// and word times in frames or ticks, including fractional frame rates.
+#[derive(Clone, Copy)]
+struct MediaClock {
+    nominal: u32,
+    fps: f64,
+    subframes: u32,
+    tick_rate: f64,
+}
 
-    let mut end_ms = if let Some(end_str) = p.get_local_attr("end") {
-        if !end_str.is_empty() {
-            parse_ttml_time(end_str)?
-        } else if let Some(dur_str) = p.get_local_attr("dur") {
-            let dur = parse_ttml_time(dur_str)?;
-            if dur > i32::MAX as i64 - begin_ms {
-                return None;
-            }
-            begin_ms + dur
-        } else {
-            begin_ms
+impl Default for MediaClock {
+    fn default() -> Self {
+        Self { nominal: 30, fps: 30.0, subframes: 1, tick_rate: 1.0 }
+    }
+}
+
+impl MediaClock {
+    fn from_root(root: &XmlElement) -> Result<Self> {
+        fn positive(s: &str) -> Result<u32> {
+            s.trim().parse::<u32>().ok().filter(|n| *n != 0)
+                .ok_or_else(|| Error::Parse(format!("Bad TTML timing parameter: {s}")))
         }
-    } else if let Some(dur_str) = p.get_local_attr("dur") {
-        if !dur_str.is_empty() {
-            let dur = parse_ttml_time(dur_str)?;
-            if dur > i32::MAX as i64 - begin_ms {
-                return None;
-            }
-            begin_ms + dur
-        } else {
-            begin_ms
+        let mut clock = Self::default();
+        if let Some(raw) = root.get_local_attr("subFrameRate") {
+            clock.subframes = positive(raw)?;
         }
+        if let Some(raw) = root.get_local_attr("frameRate") {
+            clock.nominal = positive(raw)?;
+            clock.fps = f64::from(clock.nominal);
+            if let Some(multiplier) = root.get_local_attr("frameRateMultiplier") {
+                let parts = multiplier.split_whitespace().collect::<Vec<_>>();
+                let [num, den] = parts.as_slice() else {
+                    return Err(Error::Parse("Invalid TTML frame rate multiplier".into()));
+                };
+                clock.fps *= f64::from(positive(num)?) / f64::from(positive(den)?);
+            }
+            clock.tick_rate = clock.fps * f64::from(clock.subframes);
+        }
+        if let Some(raw) = root.get_local_attr("tickRate") {
+            clock.tick_rate = f64::from(positive(raw)?);
+        }
+        Ok(clock)
+    }
+
+    fn parse(self, value: &str) -> Option<i64> {
+        let value = value.trim();
+        for (metric, rate) in [('t', self.tick_rate), ('f', self.fps)] {
+            if let Some(amount) = value.strip_suffix(metric) {
+                return to_milliseconds(parse_double_strict(amount)?, 1000.0 / rate);
+            }
+        }
+        if value.matches(':').count() != 3 {
+            return parse_ttml_time(value);
+        }
+        let (whole, frames) = value.rsplit_once(':')?;
+        let (frames, sub) = frames.split_once('.').unwrap_or((frames, "0"));
+        let frames = frames.parse::<u32>().ok()?;
+        let sub = sub.parse::<u32>().ok()?;
+        if frames >= self.nominal || sub >= self.subframes {
+            return None;
+        }
+        let fraction = f64::from(frames) + f64::from(sub) / f64::from(self.subframes);
+        let ms = parse_ttml_time(whole)? + to_milliseconds(fraction, 1000.0 / self.fps)?;
+        (ms <= i64::from(i32::MAX)).then_some(ms)
+    }
+}
+
+fn parse_paragraph_times(p: &XmlElement, clock: MediaClock) -> Option<(i64, i64)> {
+    let begin_ms = clock.parse(p.get_local_attr("begin")?)?;
+    let end_ms = if let Some(end) = p.get_local_attr("end").filter(|t| !t.is_empty()) {
+        clock.parse(end)?
+    } else if let Some(dur) = p.get_local_attr("dur").filter(|t| !t.is_empty()) {
+        let end = begin_ms + clock.parse(dur)?;
+        if end > i64::from(i32::MAX) {
+            return None;
+        }
+        end
     } else {
         begin_ms
     };
-
-    if end_ms < begin_ms {
-        end_ms = begin_ms;
-    }
-    Some((begin_ms, end_ms))
+    Some((begin_ms, end_ms.max(begin_ms)))
 }
 
 fn is_br_node(node: Option<&XmlNode>) -> bool {
@@ -438,17 +485,17 @@ fn normalize_xml_text(raw: &str, prev: Option<&XmlNode>, next: Option<&XmlNode>)
     out
 }
 
-fn has_timed_child_span(elem: &XmlElement) -> bool {
+fn has_timed_child_span(elem: &XmlElement, clock: MediaClock) -> bool {
     for child in &elem.children {
         if let XmlNode::Element(el) = child {
             if el.is_element("span") {
                 if let Some(begin) = el.get_local_attr("begin") {
-                    if parse_ttml_time(begin).is_some() {
+                    if clock.parse(begin).is_some() {
                         return true;
                     }
                 }
             }
-            if has_timed_child_span(el) {
+            if has_timed_child_span(el, clock) {
                 return true;
             }
         }
@@ -512,6 +559,7 @@ struct TtmlAuxLine {
 
 #[derive(Default)]
 struct ParagraphBuilder {
+    clock: MediaClock,
     pending_bg_prefix: String,
     pending_lead_prefix: String,
 }
@@ -551,14 +599,14 @@ impl ParagraphBuilder {
                         let voice_bg = bg_voice || role_bg;
 
                         let mut span_text = collect_visible_text(el);
-                        let span_begin = parse_ttml_time(begin_attr);
+                        let span_begin = self.clock.parse(begin_attr);
                         let mut span_end = if end_attr.is_empty() {
                             -1
                         } else {
-                            parse_ttml_time(end_attr).unwrap_or(-1)
+                            self.clock.parse(end_attr).unwrap_or(-1)
                         };
                         if span_end < 0 && !dur_attr.is_empty() {
-                            if let (Some(sb), Some(dur)) = (span_begin, parse_ttml_time(dur_attr)) {
+                            if let (Some(sb), Some(dur)) = (span_begin, self.clock.parse(dur_attr)) {
                                 if dur <= i32::MAX as i64 - sb {
                                     span_end = sb + dur;
                                 }
@@ -566,7 +614,7 @@ impl ParagraphBuilder {
                         }
 
                         if let Some(sb) = span_begin {
-                            if !span_text.is_empty() && !has_timed_child_span(el) {
+                            if !span_text.is_empty() && !has_timed_child_span(el, self.clock) {
                                 *has_karaoke = true;
                                 let prefix = if voice_bg {
                                     &mut self.pending_bg_prefix
@@ -738,6 +786,8 @@ impl SubtitleFormat for TtmlSubtitleFormat {
             ));
         }
 
+        let clock = MediaClock::from_root(root)?;
+
         // Extract <head>/<metadata>: speaker agents (ttm:agent) and Apple Music
         // <iTunesMetadata> translations/transliterations keyed by itunes:key.
         let mut agent_names: BTreeMap<String, String> = BTreeMap::new();
@@ -848,7 +898,7 @@ impl SubtitleFormat for TtmlSubtitleFormat {
                     let effect = build_effect_label(&cur_part, "");
 
                     let (paragraph_timed, mut begin_ms, mut end_ms) =
-                        match parse_paragraph_times(cur) {
+                        match parse_paragraph_times(cur, clock) {
                             Some((b, e)) => (true, b, e),
                             None => {
                                 let has_begin = cur
@@ -865,7 +915,7 @@ impl SubtitleFormat for TtmlSubtitleFormat {
                     let mut plain = String::new();
                     let mut has_karaoke = false;
                     let mut segments: Vec<TtmlSegment> = Vec::new();
-                    let mut builder = ParagraphBuilder::default();
+                    let mut builder = ParagraphBuilder { clock, ..Default::default() };
                     let bg = cur.get_local_attr("role").is_some_and(|role| role.starts_with("x-bg"));
                     builder.build(cur, &mut plain, &mut has_karaoke, &mut segments, bg);
                     builder.flush_trailing(&mut plain, &mut segments);

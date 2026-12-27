@@ -7,6 +7,7 @@ pub mod edit_box;
 pub mod grid;
 pub mod icons;
 pub mod preferences;
+mod timing_result;
 pub mod video_box;
 
 use std::path::PathBuf;

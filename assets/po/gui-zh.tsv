@@ -378,3 +378,45 @@ Use Save Frame on this device	请使用保存当前帧	請使用儲存目前影�
 Overflow detection	超画幅检测	超出畫面檢查
 Rendered width	渲染宽度	算繪寬度
 Character count	字符数	字元數
+AI Auto-Timing & Forced Alignment (8 Presets)	AI 自动打轴与强制对齐	AI 自動打軸與強制對齊
+Audio Preset:	音频预设	音訊預設
+Endpoint URL:	接口地址	介面地址
+Model:	模型	模型
+Language:	语言	語言
+Task:	任务	任務
+Transcribe	语音转字幕	語音轉字幕
+Line Align	逐行对齐	逐行對齊
+Word Karaoke (\kf)	逐词卡拉 OK（\kf）	逐詞卡拉 OK（\kf）
+Transcript	手动输入文本	手動輸入文字
+Load project text	载入项目文本	載入專案文字
+Range:	音频范围	音訊範圍
+Full Track	整段音频	整段音訊
+Selection	选中行	選中行
+Custom	自定义	自定義
+From:	起点	起點
+To:	终点	終點
+Chunk (s):	分块时长（秒）	分塊時長（秒）
+Silence search (s):	静音搜索范围（秒）	靜音搜尋範圍（秒）
+Output:	输出	輸出
+Replace All	全部替换	全部替換
+Replace in range	仅替换范围内的行	僅替換範圍內的行
+Append	追加	追加
+Update In-Place	原位更新时间	原位更新時間
+Run AI Timing	开始打轴	開始打軸
+Apply Result	应用结果	應用結果
+Load audio first.	请先打开音频。	請先開啟音訊。
+The source changed. Translate again before applying.	原文已改动，请重新翻译。	原文已改動，請重新翻譯。
+The document changed. Run timing again.	字幕已改动，请重新打轴。	字幕已改動，請重新打軸。
+Invalid timing result	打轴结果无效，未改动字幕。	打軸結果無效，未改動字幕。
+No matching source lines	未找到可对应的原始字幕行。	未找到可對應的原始字幕行。
+Invalid time range	请选择有效的音频时间范围。	請選擇有效的音訊時間範圍。
+Applied lines	已应用行数	已應用行數
+Preferences applied	首选项已应用	首選項已應用
+Open Autosaved Subtitles	恢复自动保存的字幕	恢復自動儲存的字幕
+No autosaves yet.	尚无自动保存的文件。	尚無自動儲存的檔案。
+Open	打开	開啟
+Language	界面语言	介面語言
+Please choose a language (all 35 embedded catalogs):	选择界面语言	選擇介面語言
+Auto-save failed	自动保存失败	自動儲存失敗
+Autosave created	已自动保存	已自動儲存
+Backup failed	备份失败	備份失敗

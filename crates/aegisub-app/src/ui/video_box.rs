@@ -29,6 +29,7 @@ pub struct VideoBoxState {
     synced_frame: i32,
     pub last_frame_n: i32,
     pub last_commit_id: i32,
+    last_used_libass: bool,
     pub last_frame_size: (u32, u32),
     pub last_synced_commit: i32,
     pub last_synced_active: Option<usize>,
@@ -45,6 +46,7 @@ impl VideoBoxState {
             synced_frame: -1,
             last_frame_n: -1,
             last_commit_id: -1,
+            last_used_libass: false,
             last_frame_size: (0, 0),
             last_synced_commit: -1,
             last_synced_active: None,
@@ -665,6 +667,7 @@ pub fn show_video_box(
                 if state.texture.is_none()
                     || state.last_frame_n != decoded_n
                     || state.last_commit_id != commit_id
+                    || state.last_used_libass != ctx.subs_provider.using_libass()
                 {
                     let pts = ctx.video.time_at_frame(decoded_n, TimeMode::Exact);
                     let mut frame: VideoFrame = (*source).clone();
@@ -681,6 +684,7 @@ pub fn show_video_box(
                     }
                     state.last_frame_n = decoded_n;
                     state.last_commit_id = commit_id;
+                    state.last_used_libass = ctx.subs_provider.using_libass();
                     state.last_frame_size = (frame.width.max(1), frame.height.max(1));
                 }
             } else if let Some(error) = provider.frame_error(frame_n) {
