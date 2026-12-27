@@ -103,7 +103,7 @@ pub fn sha256_hex(data: impl AsRef<[u8]>) -> String {
 
 /// Computes HMAC-SHA256(key, data).
 pub fn hmac_sha256(key: &[u8], data: &[u8]) -> [u8; 32] {
-    let mut mac = HmacSha256Mac::new_from_slice(key).expect("HMAC accepts any key length");
+    let mut mac = <HmacSha256Mac as Mac>::new_from_slice(key).expect("HMAC accepts any key length");
     mac.update(data);
     let result = mac.finalize().into_bytes();
     let mut out = [0u8; 32];

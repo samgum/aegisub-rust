@@ -946,7 +946,7 @@ pub fn build_lyric_scroll_preview(
     };
 
     let mut samples = Vec::new();
-    let mut push_sample = |line: &AssDialogue| {
+    let push_sample = |samples: &mut Vec<String>, line: &AssDialogue| {
         let t = plain_lyric_text(line, &layout);
         let formatted = if layout.strip_tags {
             escape_ass_text(&t)
@@ -960,7 +960,7 @@ pub fn build_lyric_scroll_preview(
     if let Some(sel) = selection {
         for &idx in sel {
             if let Some(line) = file.events.get(idx) {
-                push_sample(line);
+                push_sample(&mut samples, line);
                 if samples.len() >= 2 {
                     break;
                 }
@@ -972,7 +972,7 @@ pub fn build_lyric_scroll_preview(
             break;
         }
         if !line.comment && !is_generated_line(line) {
-            push_sample(line);
+            push_sample(&mut samples, line);
         }
     }
 
