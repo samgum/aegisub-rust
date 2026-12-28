@@ -17,14 +17,20 @@ def ffmpeg(*args):
 
 def check(directory, env, name, size, matrix, transfer, primaries, container):
     path = directory / f"{name}.{container}"
-    # Encoded synthetic patterns test decoder selection and framing only.
+    # Convert the source pattern before tagging it. Relabelling the SDR samples
+    # as PQ without transforming them would send reference white to 10,000 nits.
+    filters = []
+    if transfer != "bt709":
+        filters = ["-vf", "zscale=matrixin=709:transferin=709:primariesin=709:rangein=limited:"
+                   f"matrix=2020_ncl:transfer={transfer}:primaries=2020:range=limited:npl=100,"
+                   "format=yuv420p10le"]
     code = {"bt709": 1, "smpte2084": 16, "arib-std-b67": 18}[transfer]
     matrix_id = 1 if transfer == "bt709" else 9
     vui = (f"hevc_metadata=colour_primaries={matrix_id}:transfer_characteristics={code}"
            f":matrix_coefficients={matrix_id}")
     tag = ["-tag:v", "hvc1"] if container == "mp4" else []
     ffmpeg("-f", "lavfi", "-i", f"testsrc2=size={size}:rate=24", "-frames:v", "8",
-           "-pix_fmt", "yuv420p10le", "-c:v", "libx265", "-preset", "ultrafast",
+           *filters, "-pix_fmt", "yuv420p10le", "-c:v", "libx265", "-preset", "ultrafast",
            "-x265-params", "pools=2:frame-threads=1:keyint=4:log-level=error",
            "-colorspace", matrix, "-color_primaries", primaries, "-color_trc", transfer,
            "-bsf:v", vui, *tag, path)
@@ -53,6 +59,10 @@ def check(directory, env, name, size, matrix, transfer, primaries, container):
         pixels = ffmpeg("-i", dest, "-vf", "scale=160:90", "-pix_fmt", "rgb24",
                         "-f", "rawvideo", "pipe:1")
         assert len(pixels) == 160 * 90 * 3 and max(pixels) - min(pixels) > 50
+        # The test pattern contains large differently coloured bars. Require colour
+        # separation across the frame rather than relying on a few edge pixels.
+        vivid = sum(max(pixels[i:i+3])-min(pixels[i:i+3])>45 for i in range(0,len(pixels),3))
+        assert vivid > 160 * 90 // 2, (name, "colour bars lost", vivid)
         if name == "sdr":
             # Compare independently decoded BGRA bytes, with no second YUV conversion.
             raw = ffmpeg("-i",path,"-vf",f"select=eq(n\\,{frame})","-frames:v","1","-pix_fmt","bgra","-f","rawvideo","pipe:1")
