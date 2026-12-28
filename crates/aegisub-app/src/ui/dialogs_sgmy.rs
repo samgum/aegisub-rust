@@ -1303,7 +1303,7 @@ fn show_collab_host_dialog(
             ui.horizontal(|ui| {
                 ui.label(tr("Default Join Role:"));
                 egui::ComboBox::from_id_salt("collab_host_role")
-                    .selected_text(st.collab_policy.default_join_role.as_str())
+                    .selected_text(tr(st.collab_policy.default_join_role.as_str()))
                     .show_ui(ui, |ui| {
                         for r in [
                             Role::CoHost,
@@ -1313,7 +1313,7 @@ fn show_collab_host_dialog(
                             Role::Typesetter,
                             Role::Viewer,
                         ] {
-                            ui.selectable_value(&mut st.collab_policy.default_join_role, r, r.as_str());
+                            ui.selectable_value(&mut st.collab_policy.default_join_role, r, tr(r.as_str()));
                         }
                     });
             });
@@ -1961,8 +1961,23 @@ fn show_overlap_dialog(
             }
             ui.separator();
             if let Some(ref rep) = st.overlap_report {
-                ScrollArea::vertical().max_height(280.0).show(ui, |ui| {
-                    ui.label(RichText::new(rep.format_text()).monospace().small());
+                ui.label(tr("Ignore comments and touching endpoints. Compare pairs within each style."));
+                ScrollArea::vertical().max_height(420.0).show(ui, |ui| {
+                    for entry in &rep.styles {
+                        ui.strong(format!("{}   ·   {} {}",entry.style,tr("Lines"),entry.line_count));
+                        for (title,count,lines) in [
+                            ("Identical times",entry.exact_pairs,entry.exact_lines.len()),
+                            ("Shared start",entry.same_start_pairs,entry.same_start_lines.len()),
+                            ("Shared end",entry.same_end_pairs,entry.same_end_lines.len()),
+                            ("Crossing",entry.crossing_pairs,entry.crossing_lines.len()),
+                        ] {
+                            ui.label(format!("{}    {} {}    {} {}",tr(title),tr("Pairs"),count,tr("Affected lines"),lines));
+                        }
+                        if !entry.first_crossing_pairs.is_empty() {
+                            ui.monospace(entry.first_crossing_pairs.iter().map(|(a,b)|format!("{a}–{b}")).collect::<Vec<_>>().join(", "));
+                        }
+                        ui.separator();
+                    }
                 });
             }
         });
@@ -2159,10 +2174,10 @@ fn show_pair_check_dialog(
             ui.separator();
             if let Some(ref rep) = st.pair_check_report {
                 ui.label(format!(
-                    "Checked {} lines — {} line(s) with issues ({} total).",
-                    rep.checked_lines,
-                    rep.issue_lines,
-                    rep.issues.len()
+                    "{} {}   ·   {} {}   ·   {} {}",
+                    tr("Checked lines"),rep.checked_lines,
+                    tr("Affected lines"),rep.issue_lines,
+                    tr("Issues"),rep.issues.len()
                 ));
                 ScrollArea::vertical().max_height(220.0).show(ui, |ui| {
                     for iss in &rep.issues {

@@ -45,14 +45,19 @@ def check(directory, env, name, size, matrix, transfer, primaries, container):
     w, h = status["video_width"], status["video_height"]
     assert (w, h) == ((1920, 1080) if size == "3840x2160" else (640, 360))
     samples = []
-    for frame in [1, 6, 1]:
+    for step, frame in enumerate([1, 6, 1]):
         assert cli("seek", "--frame", str(frame))["frame"] == frame
-        dest = Path("frames", f"{name}-{frame}.png").resolve()
+        dest = Path("frames", f"{name}-{step}-{frame}.png").resolve()
         shot = cli("capture", "--raw", "--output", dest)
         assert (shot["width"], shot["height"]) == (w, h)
         pixels = ffmpeg("-i", dest, "-vf", "scale=160:90", "-pix_fmt", "rgb24",
                         "-f", "rawvideo", "pipe:1")
         assert len(pixels) == 160 * 90 * 3 and max(pixels) - min(pixels) > 50
+        if name == "sdr":
+            # Compare independently decoded BGRA bytes, with no second YUV conversion.
+            raw = ffmpeg("-i",path,"-vf",f"select=eq(n\\,{frame})","-frames:v","1","-pix_fmt","bgra","-f","rawvideo","pipe:1")
+            actual = ffmpeg("-i",dest,"-pix_fmt","bgra","-f","rawvideo","pipe:1")
+            assert actual == raw, f"wrong presentation timestamp at frame {frame}"
         samples.append(pixels)
     assert samples[0] == samples[2] and samples[0] != samples[1]
     print(name, transfer, size, "->", w, h, "verified distinct frames and exact reverse seek", flush=True)

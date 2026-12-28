@@ -608,7 +608,14 @@ fn show_language_dialog(
             ui.separator();
             ScrollArea::vertical().max_height(320.0).show(ui, |ui| {
                 for lang in aegisub_i18n::available_languages() {
-                    let lbl = format!("{} — {} ({})", lang.code, lang.native_name, lang.english_name);
+                    let font=egui::TextStyle::Button.resolve(ui.style());
+                    let native=ui.fonts(|f|f.has_glyphs(&font,lang.native_name));
+                    let translated=tr(lang.english_name);
+                    let lbl=if native && lang.native_name!=translated {
+                        format!("{}  {} ({})",lang.code,lang.native_name,translated)
+                    } else {
+                        format!("{}  {}",lang.code,translated)
+                    };
                     ui.selectable_value(&mut st.selected_lang, lang.code.to_string(), lbl);
                 }
             });
@@ -908,6 +915,7 @@ fn show_font_picker_dialog(
         for f in lister.list_fonts() {
             fams.insert(f.family);
         }
+        fams.insert("Noto Sans CJK SC".into());
         st.font_cache = fams.into_iter().collect();
     }
     let mut open = st.font_picker_open;
@@ -1197,7 +1205,7 @@ fn show_fonts_collector_dialog(
             ui.horizontal(|ui| {
                 ui.label(tr("Action:"));
                 egui::ComboBox::from_id_salt("fc_action_combo")
-                    .selected_text(format!("{:?}", st.fc_action))
+                    .selected_text(tr(&format!("{:?}", st.fc_action)))
                     .show_ui(ui, |ui| {
                         for a in [
                             FontsCollectorAction::CheckOnly,
@@ -1206,7 +1214,7 @@ fn show_fonts_collector_dialog(
                             FontsCollectorAction::ZipArchive,
                             FontsCollectorAction::Symlink,
                         ] {
-                            ui.selectable_value(&mut st.fc_action, a, format!("{a:?}"));
+                            ui.selectable_value(&mut st.fc_action, a, tr(&format!("{a:?}")));
                         }
                     });
             });
@@ -1364,9 +1372,9 @@ fn show_kanji_timer_dialog(
                 .map(|s| s.text.as_str())
                 .collect();
             let dst_sel = st.kt_matcher.current_destination_selection().to_string();
-            ui.label(format!("Source selection: [{src_sel}]"));
-            ui.label(format!("Dest selection:   [{dst_sel}]"));
-            ui.label(format!("Preview output:   {}", st.kt_matcher.get_output_line()));
+            ui.label(format!("{}  [{src_sel}]",tr("Source selection")));
+            ui.label(format!("{}  [{dst_sel}]",tr("Dest selection")));
+            ui.label(format!("{}  {}",tr("Preview output"), st.kt_matcher.get_output_line()));
 
             ui.horizontal(|ui| {
                 if ui.button(tr("Src +")).clicked() {
@@ -1465,7 +1473,7 @@ fn show_paste_over_dialog(
         .show(egui_ctx, |ui| {
             ui.label(tr("Select fields to overwrite from clipboard:"));
             for (i, lbl) in labels.iter().enumerate() {
-                ui.checkbox(&mut st.po_fields[i], *lbl);
+                ui.checkbox(&mut st.po_fields[i], tr(lbl));
             }
             ui.horizontal(|ui| {
                 if ui.small_button(tr("All")).clicked() {
@@ -1566,7 +1574,7 @@ fn show_properties_dialog(
         .show(egui_ctx, |ui| {
             let row = |ui: &mut Ui, lbl: &str, buf: &mut String| {
                 ui.horizontal(|ui| {
-                    ui.label(lbl);
+                    ui.label(tr(lbl));
                     ui.text_edit_singleline(buf);
                 });
             };
@@ -1596,7 +1604,7 @@ fn show_properties_dialog(
             ui.horizontal(|ui| {
                 ui.label(tr("Wrap Style:"));
                 egui::ComboBox::from_id_salt("prop_wrap_combo")
-                    .selected_text(format!("Mode {}", st.prop_wrap_style))
+                    .selected_text(format!("{} {}", tr("Mode"), st.prop_wrap_style))
                     .show_ui(ui, |ui| {
                         ui.selectable_value(&mut st.prop_wrap_style, 0, tr("0: Smart (top wider)"));
                         ui.selectable_value(&mut st.prop_wrap_style, 1, tr("1: End-of-line"));
@@ -1661,13 +1669,13 @@ fn show_resample_dialog(
         .resizable(false)
         .show(egui_ctx, |ui| {
             ui.horizontal(|ui| {
-                ui.label(tr("Source:"));
+                ui.label(tr("Source resolution"));
                 ui.add(egui::DragValue::new(&mut st.resample_cfg.source_x).range(1..=16384));
                 ui.label("x");
                 ui.add(egui::DragValue::new(&mut st.resample_cfg.source_y).range(1..=16384));
             });
             ui.horizontal(|ui| {
-                ui.label(tr("Destination:"));
+                ui.label(tr("Destination resolution"));
                 ui.add(egui::DragValue::new(&mut st.resample_cfg.dest_x).range(1..=16384));
                 ui.label("x");
                 ui.add(egui::DragValue::new(&mut st.resample_cfg.dest_y).range(1..=16384));
@@ -1683,7 +1691,7 @@ fn show_resample_dialog(
             ui.horizontal(|ui| {
                 ui.label(tr("AR Mode:"));
                 egui::ComboBox::from_id_salt("resample_ar_mode")
-                    .selected_text(format!("{:?}", st.resample_cfg.ar_mode))
+                    .selected_text(tr(&format!("{:?}", st.resample_cfg.ar_mode)))
                     .show_ui(ui, |ui| {
                         for m in [
                             ResampleARMode::Stretch,
@@ -1691,7 +1699,7 @@ fn show_resample_dialog(
                             ResampleARMode::RemoveBorder,
                             ResampleARMode::Manual,
                         ] {
-                            ui.selectable_value(&mut st.resample_cfg.ar_mode, m, format!("{m:?}"));
+                            ui.selectable_value(&mut st.resample_cfg.ar_mode, m, tr(&format!("{m:?}")));
                         }
                     });
             });
@@ -2519,7 +2527,7 @@ fn show_styling_assistant_dialog(
         .show(egui_ctx, |ui| {
             ui.label(RichText::new(tr("Current Line:")).strong());
             ui.label(&cur_text);
-            ui.label(format!("Current Style: {cur_style}"));
+            ui.label(format!("{}  {cur_style}",tr("Current Style")));
             ui.separator();
             ui.horizontal(|ui| {
                 ui.label(tr("Type style:"));
@@ -2659,7 +2667,7 @@ fn show_timing_pp_dialog(
                 ui.label(tr("Max overlap (ms):"));
                 ui.add(egui::DragValue::new(&mut c.adjacent_overlap_ms).range(0..=5000));
             });
-            ui.add(egui::Slider::new(&mut c.adjacent_bias, 0.0..=1.0).text("Adjacent bias"));
+            ui.add(egui::Slider::new(&mut c.adjacent_bias, 0.0..=1.0).text(tr("Adjacent bias")));
 
             ui.separator();
             ui.checkbox(&mut c.enable_keyframes, tr("Snap to video keyframes"));
@@ -2822,7 +2830,7 @@ fn show_version_check_dialog(
 
             ui.separator();
             ui.hyperlink_to(
-                "View All Releases on GitHub",
+                tr("View All Releases on GitHub"),
                 "https://github.com/samgum/Aegisub/releases",
             );
         });
@@ -2845,20 +2853,17 @@ fn show_video_details_dialog(
             if let Some(ap) = ctx.video.async_provider() {
                 let p = ap.provider();
                 let (dw, dh) = ap.display_resolution();
-                ui.label(format!("Decoder: {}", p.decoder_name()));
-                ui.label(format!("Resolution: {} x {} (Display: {} x {})", p.width(), p.height(), dw, dh));
-                ui.label(format!("Frame Count: {}", p.frame_count()));
-                ui.label(format!("Aspect Ratio: {:.4} ({:?})", ctx.video.aspect_ratio_value(), ctx.video.aspect_ratio_type()));
-                ui.label(format!("Keyframes: {}", ctx.video.keyframes().len()));
+                ui.label(format!("{}  {}",tr("Decoder"),tr(p.decoder_name())));
+                ui.label(format!("{}  {} × {}  ({}  {} × {})",tr("Resolution:"),p.width(),p.height(),tr("Display"),dw,dh));
+                ui.label(format!("{}  {}",tr("Frame Count"),p.frame_count()));
+                ui.label(format!("{}  {:.4} ({})",tr("Aspect Ratio"),ctx.video.aspect_ratio_value(),tr(&format!("{:?}",ctx.video.aspect_ratio_type()))));
+                ui.label(format!("{}  {}",tr("Keyframes"),ctx.video.keyframes().len()));
                 let cs: HeaderColorspace = p.color_space();
-                ui.label(format!(
-                    "Colorspace: {}",
-                    cs.to_header_string().unwrap_or("Unknown")
-                ));
+                ui.label(format!("{}  {}",tr("Colorspace"),tr(cs.to_header_string().unwrap_or("Unknown"))));
                 let csi = p.color_space_info();
                 ui.label(format!(
-                    "HDR Transfer: {} | Primaries: {} | MaxCLL: {} | DV: {}",
-                    csi.transfer, csi.primaries, csi.max_cll, csi.has_dolby_vision
+                    "{} {} | {} {} | MaxCLL {} | DV {}",
+                    tr("HDR Transfer"),csi.transfer,tr("Primaries"),csi.primaries,csi.max_cll,tr(if csi.has_dolby_vision {"Yes"} else {"No"})
                 ));
                 for w in p.warnings() {
                     ui.label(RichText::new(format!("⚠ {w}")).color(Color32::YELLOW));

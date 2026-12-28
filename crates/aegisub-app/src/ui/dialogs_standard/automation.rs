@@ -30,7 +30,8 @@ pub(super) fn show_automation_dialog(
     let mut run = None;
     egui::Window::new(tr("Automation Manager"))
         .open(&mut open)
-        .default_size([650.0, 490.0])
+        .default_size([680.0, 530.0])
+        .default_pos(egui_ctx.screen_rect().center() - egui::vec2(350.0,310.0))
         .show(egui_ctx, |ui| {
             ui.horizontal_wrapped(|ui| {
                 ui.add(
@@ -63,7 +64,7 @@ pub(super) fn show_automation_dialog(
             if !st.automation_status.is_empty() {
                 ui.label(&st.automation_status);
             }
-            ScrollArea::vertical().show(ui, |ui| {
+            ScrollArea::vertical().max_height((egui_ctx.screen_rect().height()-220.0).clamp(200.0,530.0)).show(ui, |ui| {
                 ui.strong(tr("Loaded Scripts:"));
                 for (auto, scripts) in [
                     (true, ctx.automation.autoload.scripts()),

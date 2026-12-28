@@ -617,3 +617,103 @@ Select Embedded MKV Subtitle Track	选择 MKV 内嵌字幕轨道	選擇 MKV 內�
 Choose an embedded subtitle track to load, or keep your current subtitles:	选择要导入的内嵌字幕轨，或保留当前字幕。	選擇要匯入的內嵌字幕軌，或保留目前字幕。
 Load Selected	载入选中项	載入選取項目
 Do not load embedded subtitles	不载入内嵌字幕	不載入內嵌字幕
+English (US)	英语（美国）	英語（美國）
+Arabic	阿拉伯语	阿拉伯語
+Belarusian	白俄罗斯语	白俄羅斯語
+Bulgarian	保加利亚语	保加利亞語
+Catalan	加泰罗尼亚语	加泰羅尼亞語
+Czech	捷克语	捷克語
+Danish	丹麦语	丹麥語
+German	德语	德語
+Greek	希腊语	希臘語
+Spanish	西班牙语	西班牙語
+Basque	巴斯克语	巴斯克語
+Persian	波斯语	波斯語
+Finnish	芬兰语	芬蘭語
+French	法语	法語
+Galician	加利西亚语	加利西亞語
+Hungarian	匈牙利语	匈牙利語
+Indonesian	印度尼西亚语	印度尼西亞語
+Italian	意大利语	義大利語
+Japanese	日语	日語
+Korean	韩语	韓語
+Lithuanian	立陶宛语	立陶宛語
+Dutch	荷兰语	荷蘭語
+Polish	波兰语	波蘭語
+Portuguese (Brazil)	葡萄牙语（巴西）	葡萄牙語（巴西）
+Portuguese (Portugal)	葡萄牙语（葡萄牙）	葡萄牙語（葡萄牙）
+Russian	俄语	俄語
+Serbian (Cyrillic)	塞尔维亚语（西里尔字母）	塞爾維亞語（西裡爾字母）
+Serbian (Latin)	塞尔维亚语（拉丁字母）	塞爾維亞語（拉丁字母）
+Swedish	瑞典语	瑞典語
+Thai	泰语	泰語
+Turkish	土耳其语	土耳其語
+Ukrainian	乌克兰语	烏克蘭語
+Vietnamese	越南语	越南語
+Chinese (Simplified)	简体中文	簡體中文
+Chinese (Traditional)	繁体中文	繁體中文
+CheckOnly	仅检查字体	僅檢查字型
+CopyToFolder	复制到指定文件夹	複製到指定資料夾
+CopyToScriptFolder	复制到脚本所在文件夹	複製到指令碼所在資料夾
+ZipArchive	打包为 ZIP	打包為 ZIP
+Symlink	创建符号链接	建立符號連結
+Source selection	源文本选区	源文字選區
+Dest selection	目标文本选区	目標文字選區
+Preview output	输出预览	輸出預覽
+Start Time	开始时间	開始時間
+End Time	结束时间	結束時間
+Margin Left	左边距	左邊距
+Margin Right	右边距	右邊距
+Margin Vertical	垂直边距	垂直邊距
+Title:	标题	標題
+Original Script:	原始脚本	原始指令碼
+Translation:	翻译	翻譯
+Editing:	编辑	編輯
+Timing:	打轴	打軸
+Synch Point:	同步点	同步點
+Updated By:	更新者	更新者
+Update Details:	更新说明	更新說明
+Mode	模式	模式
+Source resolution	源分辨率	源解析度
+Destination resolution	目标分辨率	目標解析度
+Stretch	拉伸	拉伸
+AddBorder	添加黑边	新增黑邊
+RemoveBorder	裁切黑边	裁切黑邊
+Manual	手动	手動
+Current Style	当前样式	當前樣式
+Adjacent bias	相邻行偏移	相鄰行偏移
+View All Releases on GitHub	在 GitHub 上查看原版发行记录	在 GitHub 上檢視原版發行記錄
+Decoder	解码器	解碼器
+Dummy Video	虚拟视频	虛擬影片
+Display	显示	顯示
+Frame Count	总帧数	總幀數
+Aspect Ratio	宽高比	寬高比
+Keyframes	关键帧	關鍵幀
+Colorspace	色彩空间	色彩空間
+HDR Transfer	HDR 传递函数	HDR 傳遞函式
+Primaries	色域原色	色域原色
+Default	默认	預設
+Yes	是	是
+No	否	否
+Unknown	未知	未知
+host	主持人	主持人
+cohost	联合主持人	聯合主持人
+editor	编辑	編輯
+timer	时轴	時軸
+translator	翻译	翻譯
+typesetter	排版	排版
+viewer	只读	只讀
+Ignore comments and touching endpoints. Compare pairs within each style.	忽略注释与仅端点相接的行，按样式分别统计。	忽略註釋與僅端點相接的行，按樣式分別統計。
+Identical times	时间完全一致	時間完全一致
+Shared start	起点相同	起點相同
+Shared end	终点相同	終點相同
+Crossing	交叉重叠	交叉重疊
+Pairs	对数	對數
+Lines	行数	行數
+Checked lines	已检查行数	已檢查行數
+Affected lines	涉及行数	涉及行數
+Issues	问题数	問題數
+Row	行	行
+Container	容器文件	容器檔案
+Do not load embedded subtitles (keep current)	保留当前字幕，不载入内嵌字幕	保留當前字幕，不載入內嵌字幕
+Keep current subtitles	保留当前字幕	保留當前字幕

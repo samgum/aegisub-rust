@@ -2332,7 +2332,7 @@ fn show_mkv_track_picker_dialog(
         .show(egui_ctx, |ui| {
             if let Some(ref p) = picker.path {
                 ui.label(
-                    RichText::new(format!("Container: {}", p.display()))
+                    RichText::new(format!("{}  {}", tr("Container"),p.display()))
                         .small()
                         .strong(),
                 );
@@ -2348,7 +2348,7 @@ fn show_mkv_track_picker_dialog(
                     ui.radio_value(
                         &mut picker.selected_track,
                         None,
-                        "Do not load embedded subtitles (keep current)",
+                        tr("Do not load embedded subtitles (keep current)"),
                     );
                     for track in &picker.tracks {
                         ui.radio_value(

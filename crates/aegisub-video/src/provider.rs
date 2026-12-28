@@ -1415,9 +1415,20 @@ impl FfmpegVideoProvider {
         // Avoid rounding fractional frame timestamps up to the next frame.
         let seconds = (f64::from(start) / self.probe.fps.fps() - 0.000_001).max(0.0);
         let mut cmd = decoder_command(&self.ffmpeg_bin);
-        cmd.args(["-nostdin", "-v", "error", "-ss", &format!("{seconds:.9}"), "-i"])
-            .arg(&self.path)
-            .args(["-map", &format!("0:{}", self.probe.video_stream_index), "-an", "-sn", "-dn", "-vsync", "0"]);
+        // Seeking to the presentation time of a leading B-frame can jump to the
+        // next open GOP. Seek the demuxer earlier, then discard the short decoded
+        // prefix by *presentation* timestamp. Keep that prefix inside FFmpeg.
+        let coarse = (seconds - 1.0).max(0.0);
+        cmd.args(["-nostdin", "-v", "error"]);
+        if coarse > 0.0 {
+            cmd.args(["-ss", &format!("{coarse:.9}")]);
+        }
+        cmd.arg("-i").arg(&self.path);
+        if start > 0 {
+            cmd.args(["-ss", &format!("{:.9}", seconds - coarse)]);
+        }
+        cmd.args(["-map", &format!("0:{}", self.probe.video_stream_index),
+            "-an", "-sn", "-dn", "-fps_mode", "passthrough"]);
         if self.probe.preview_width != self.probe.width || self.probe.preview_height != self.probe.height {
             cmd.args(["-vf", &format!("scale={}:{}:flags=bilinear", self.width(), self.height())]);
         }
@@ -1792,21 +1803,17 @@ impl VideoProviderCache {
 
 impl VideoProvider for VideoProviderCache {
     fn get_frame(&self, n: i32) -> Result<VideoFrame> {
-        {
-            let mut guard = self.state.lock();
-            if let Some(hit) = guard.lru.get(&n) {
-                return Ok(hit.clone());
-            }
-        }
-
-        let frame = self.master.get_frame(n)?;
-
         if self.max_cache_bytes == 0 {
-            return Ok(frame);
+            return self.master.get_frame(n);
         }
-
-        let frame_size = frame.data.len();
+        // The async preview worker and an explicit snapshot can request the
+        // same frame concurrently. Coalesce the miss before moving the pipe.
         let mut guard = self.state.lock();
+        if let Some(hit) = guard.lru.get(&n) {
+            return Ok(hit.clone());
+        }
+        let frame = self.master.get_frame(n)?;
+        let frame_size = frame.data.len();
 
         // Evict LRU entries until adding `frame_size` fits within `max_cache_bytes`
         // or the cache becomes empty (allowing a single oversized frame to be cached alone).
@@ -1898,6 +1905,33 @@ impl VideoProvider for VideoProviderCache {
 mod ffmpeg_playback {
     use super::*;
     use std::time::Instant;
+
+    #[test]
+    fn open_gop_hevc_seeks_preserve_presentation_order() {
+        if std::env::var_os("GITHUB_ACTIONS").is_none()
+            && decoder_command("ffmpeg").arg("-version").output().is_err() {
+            return;
+        }
+        let dir=tempfile::tempdir().unwrap();
+        let clip=dir.path().join("open-gop.mp4");
+        assert!(decoder_command("ffmpeg").args(["-nostdin","-v","error","-f","lavfi","-i",
+            "testsrc2=size=256x144:rate=24","-frames:v","64","-codec:v","libx265","-preset","ultrafast",
+            "-pix_fmt","yuv420p10le","-x265-params","pools=2:frame-threads=1:keyint=4:open-gop=1:log-level=error",
+            "-bsf:v","hevc_metadata=colour_primaries=1:transfer_characteristics=1:matrix_coefficients=1",
+            "-tag:v","hvc1"]).arg(&clip).status().unwrap().success());
+        let reference=decoder_command("ffmpeg").args(["-v","error","-i"]).arg(&clip)
+            .args(["-fps_mode","passthrough","-pix_fmt","bgra","-f","rawvideo","pipe:1"]).output().unwrap();
+        let bytes=256*144*4;
+        assert!(reference.status.success());
+        assert_eq!(reference.stdout.len(),64*bytes);
+        let decoder=FfmpegVideoProvider::open(clip,HeaderColorspace::None).unwrap();
+        // Exercise cold seeks without an LRU hiding off-by-one errors.
+        for n in [1,6,1,25,46,30,2,63] {
+            let actual=decoder.get_frame(n).unwrap();
+            let offset=n as usize*bytes;
+            assert!(actual.data==reference.stdout[offset..offset+bytes],"HEVC mismatch at frame {n}");
+        }
+    }
 
     #[test]
     fn continuous_decoder_matches_reference_across_steps_skips_and_backward_seek() {
