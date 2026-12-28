@@ -2057,7 +2057,7 @@ fn resize_divider(ui: &mut Ui, rect: egui::Rect, id: egui::Id, space: egui::Rect
         }
     }
     let stroke = if response.hovered() || response.dragged() {
-        egui::Stroke::new(2.0, Color32::from_rgb(0, 110, 190))
+        egui::Stroke::new(2.0_f32, Color32::from_rgb(0, 110, 190))
     } else {
         ui.visuals().widgets.noninteractive.bg_stroke
     };

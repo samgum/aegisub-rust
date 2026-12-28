@@ -521,7 +521,7 @@ pub fn show_subtitle_grid(
                     rect.shrink(0.5_f32),
                     0.0_f32,
                     Stroke::new(
-                        1.0,
+                        1.0_f32,
                         if dark_mode {
                             Color32::LIGHT_BLUE
                         } else {
@@ -564,7 +564,7 @@ pub fn show_subtitle_grid(
                 }
                 if !touch_friendly && *x > rect.left() + 4.0 {
                     let left = *x - 2.0;
-                    painter.vline(left, rect.y_range(), Stroke::new(1.0, sep_color));
+                    painter.vline(left, rect.y_range(), Stroke::new(1.0_f32, sep_color));
                 }
                 let clipped = painter.with_clip_rect(cell_rect);
                 clipped.text(

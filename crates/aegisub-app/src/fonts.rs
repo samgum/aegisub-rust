@@ -103,9 +103,9 @@ pub fn install_cjk_fallback_fonts(ctx: &egui::Context) {
         style.visuals.extreme_bg_color = Color32::WHITE;
         style.visuals.override_text_color = Some(Color32::from_rgb(17, 24, 31));
         style.visuals.selection.bg_fill = Color32::from_rgb(163, 215, 250);
-        style.visuals.selection.stroke = Stroke::new(1.0, Color32::from_rgb(0, 89, 150));
+        style.visuals.selection.stroke = Stroke::new(1.0_f32, Color32::from_rgb(0, 89, 150));
         style.visuals.widgets.inactive.weak_bg_fill = Color32::from_gray(251);
-        style.visuals.widgets.inactive.bg_stroke = Stroke::new(1.0, Color32::from_gray(184));
+        style.visuals.widgets.inactive.bg_stroke = Stroke::new(1.0_f32, Color32::from_gray(184));
         style.visuals.widgets.hovered.weak_bg_fill = Color32::from_rgb(217, 235, 251);
         style.visuals.widgets.inactive.rounding = Rounding::same(2.0);
         style.visuals.window_rounding = Rounding::same(4.0);

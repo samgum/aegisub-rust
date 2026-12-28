@@ -1,142 +1,96 @@
-# Aegisub-Rust (SGMY Edition)
+# Aegisub-Rust · SGMY 3.5.1
 
-**[English](README.md)** | **[简体中文](README_CN.md)**
+[简体中文](README_CN.md) · [GitHub Actions](https://github.com/samgum/aegisub-rust/actions/workflows/ci.yml) · [Audit and acceptance evidence](docs/AUDIT_GAPS.md)
 
-[![CI](https://github.com/samgum/aegisub-rust/actions/workflows/ci.yml/badge.svg)](https://github.com/samgum/aegisub-rust/actions/workflows/ci.yml)
+A cross-platform subtitle editor built in Rust against [samgum/Aegisub](https://github.com/samgum/Aegisub/tree/17f9fbf). The reference is the SGMY fork. The goal is to preserve the editing workflow, command names, file semantics, rendering and collaboration behavior. Compatibility remains under active verification. The workspace version follows the reference version and does not certify complete parity.
 
-**Aegisub-Rust** (`v3.5.1`) is a complete, faithful, cross-platform **Rust** rewrite of [Aegisub (SGMY Fork)](https://github.com/samgum/Aegisub) targeting **Windows**, **macOS**, **Linux**, and **Android**.
+![English workspace showing a subtitle preview, waveform, karaoke timing, ASS editing and a twelve-column grid](docs/screenshots/03-en.png)
 
-Designed from the ground up with memory safety, pure-Rust portable core crates, modern audio/video pipelines, and full protocol/format parity with the C++ SGMY fork—delivering equal or strictly better performance, cross-platform consistency, and mobile/tablet usability without sacrificing a single Aegisub feature.
+The screenshots are native framebuffer captures of the release executable. They use [a multilingual ASS sample](assets/samples/harbour.ass), a virtual checkerboard video and generated test audio. [Simplified Chinese](docs/screenshots/01-zh-CN.png), [Traditional Chinese](docs/screenshots/02-zh-TW.png), [style editor](docs/screenshots/04-style.png), [200% preview](docs/screenshots/23-zoom.png) and [narrow layout](docs/screenshots/25-mobile-edit.png) show the same project.
 
----
+## Download and install
 
-## Feature Parity & Enhancements
+Open a completed [CI run](https://github.com/samgum/aegisub-rust/actions/workflows/ci.yml) for the desired commit. Select the platform under **Artifacts** and extract GitHub's outer ZIP. A GitHub account may be required. The [Release workflow](https://github.com/samgum/aegisub-rust/actions/workflows/release.yml) builds additional packages on demand. Neither workflow publishes a GitHub Release.
 
-### 1. Core Subtitle Engine (`aegisub-core`, `aegisub-ass`, `aegisub-formats`)
-- **Complete `libaegisub` Core**: Centisecond-accurate `Time` (`[0, 35_999_994]` ms), `SmpteFormatter`, `Color` (ASS/SSA/Hex/RGB/RGBA), ASS UUEncode, inline string codec, 5-state ASS dialogue lexer (`TokenizeDialogueBody`, `MarkDrawings`, `SplitWords`, `SyntaxHighlight`), `CalltipProvider`, Unicode grapheme `CharacterCount`, encoding detector & converter (including built-in ISO-6937-2), VFR v1/v2 timecodes + SMPTE drop-frame, H.273 YCbCr color conversion, Kana/Romaji karaoke matcher, 7 keyframe formats, 5 balanced line-wrapping algorithms, MyThes thesaurus, hotkeys, MRU, typed JSON options, and `?token` path resolution.
-- **Complete ASS Data Model**: `AssFile`, `AssStyle`, `AssStyleStorage`, `AssAttachment` (`.ttf` SSA mangling), `AssExtradata`, 56 longest-prefix ASS override tag prototypes, `AssParser` state machine, `AssKaraoke`, `AssExporter` (`AssFixStylesFilter`, `AssTransformFramerateFilter`), and `ResolutionResampler` (`Stretch`, `AddBorder`, `RemoveBorder`, `Manual` + `LayoutResX/Y` + YCbCr matrix conversion).
-- **12 Subtitle Formats**:
-  - **ASS / SSA** (full round-trip + project garbage + extradata + attachments)
-  - **SRT** (bidirectional HTML `<b>/<i>/<u>/<s>/<font>` tag conversion)
-  - **LRC & Enhanced LRC** (`<mm:ss.xx>` word karaoke -> `\kf`, `[offset:]`, clear markers, bilingual equal-start)
-  - **TTML / DFXP** (word-level `<span>` -> `\kf`, Apple Music `iTunesMetadata` translations/transliterations, `ttm:role="x-bg"` background vocal splitting, untimed fallback)
-  - **Matroska (`.mkv`, `.mka`, `.mks`)** (pure-Rust EBML parser extracting `S_TEXT/ASS`, `S_TEXT/SSA`, `S_TEXT/UTF8` with 16 MiB frame / 64 MiB total safety limits & embedded track selector)
-  - **EBU Tech 3264 STL** (binary GSI + TTI blocks, ISO 6937-2 / 8859-5..8 / UTF-8)
-  - **MicroDVD (`.sub`)**, **Adobe Encore**, **TranStation**, **MPEG-4 TTXT**, and **Plain Text (`.txt`)**.
+| System | Files in the artifact | Installation |
+|---|---|---|
+| Windows x64 | `Aegisub-Rust-3.5.1-x64-Setup.exe` | Run the per-user installer in English, Simplified Chinese or Traditional Chinese. The desktop shortcut and Open With registration for ASS, SSA, SRT, LRC and TTML are optional. Remove through Installed apps. |
+| Windows portable | `Aegisub-Rust-3.5.1-windows-x64-portable.zip` | Extract the entire archive. Run `aegisub-rust.exe`. Keep `assets` with the two executables. User preferences still use the application profile. |
+| Linux x86_64 | `Aegisub-Rust-3.5.1-linux-x86_64.deb` | Use `sudo apt install ./Aegisub-Rust-3.5.1-linux-x86_64.deb` on a compatible Debian-family distribution. Launch from the application menu or run `aegisub-rust`. |
+| Linux archive | `Aegisub-Rust-3.5.1-linux-x86_64.tar.gz` | Extract with `tar -xzf`, enter the extracted directory and run `./aegisub-rust`. The host supplies glibc, OpenGL, window system and audio libraries. |
+| Android | `Aegisub-Rust-3.5.1-android-arm64-v8a.apk` | Open the APK on an ARM64 device or run `adb install -r Aegisub-Rust-3.5.1-android-arm64-v8a.apk`. The Release job also builds `-android-universal.apk` for arm64-v8a, armeabi-v7a and x86_64. |
+| macOS Apple Silicon | `Aegisub-Rust-3.5.1-macos-arm64.dmg` | When available from a manual or tag run, open the image and drag `Aegisub-Rust.app` to Applications. The separate [universal workflow](.github/workflows/macos-universal.yml) targets Intel and Apple Silicon in one disk image. The bundle uses an ad hoc signature. Developer ID signing and notarization are outstanding. |
 
-### 2. Audio, Video, HDR10/HLG & Visual Typesetting (`aegisub-audio`, `aegisub-video`, `aegisub-render`)
-- **Modern Cross-Platform Audio**:
-  - Pure-Rust multi-codec decoding via `symphonia` (WAV, Wave64, FLAC, MP3, AAC, OGG/Vorbis, Opus, MP4, MKV) + Dummy blank/noise + RAM/HD caching + mono downmix + sample rate doubling.
-  - Pitch-preserving **0.25×–4.0×** WSOLA tempo stretching (all 11 presets: `25%` to `400%`) with `ApplyGainLimiter` soft peak limiting (`32767 * 0.92`) and lock-free volume handoff.
-  - Native audio output on Windows (WASAPI), macOS (CoreAudio), Linux (ALSA/Pulse/PipeWire), and Android (AAudio/Oboe) via `cpal`.
-  - Exact **Waveform** (Normal & MaxAvg) and **FFT Spectrum** (6 quality tiers, 5 frequency curves, `Green` and `Icy Blue` HSL colorschemes) renderers.
-  - Full **Dialogue Timing** & **Karaoke Syllable Timing** controllers (snapping to keyframes, video frames, adjacent lines; lead-in/lead-out; syllable split/join bar).
-- **HDR10 / HLG & Dolby Vision Video Pipeline**:
-  - Exact 16-bit BT.2100 CPU tonemapper: SMPTE ST 2084 PQ EOTF (65536-entry LUT), ARIB STD-B67 HLG inverse OETF + 1000-nit OOTF, linear BT.2020 -> BT.709 gamut matrix, luminance-preserving extended Reinhard tonemap (`203 nits` reference white), gamut compression, sRGB OETF, and **8×8 Bayer ordered dithering**.
-  - Automatic 4K HDR preview downscale cap (`1920 px`) and Dolby Vision Profile 7/8 base-layer tonemap vs. Profile 5 IPT-ICtCp warning.
-  - Dummy Video (`?dummy:...` solid/checkerboard), YUV4MPEG2 (`.y4m`), FFmpeg frame bridge on Desktop, Android MediaCodec bridge hook, LRU frame cache, and version-stamped `AsyncVideoProvider`.
-- **Pure-Rust ASS Subtitle Renderer & Overflow Highlighting**:
-  - Cross-platform pure-Rust ASS rasterizer (works identically on Android & Desktop with zero native C dependencies) + tight pixel bounding-box calculation (`GetRenderedBounds`).
-  - Dual-mode **Subtitle Overflow Highlighting** (Mode 0: rendered video width with `WrapStyle=2` auto-wrap detection + 512-entry cache; Mode 1: UTF-8 plain-text character limit).
-- **All 7 Visual Typesetting Tools**: Crosshair, Drag (`\pos`/`\move`/`\org`), Rotate Z (`\frz`), Rotate X/Y (`\frx`/`\fry` + 3D perspective grid), Scale (`\fscx`/`\fscy`), Rectangular Clip, and Vector Clip (8 subtools, de Casteljau splitting, Anti-Grain Bezier smoothing).
+**Android CI builds are for testing.** The isolated package `org.sgmy.aegisub.test` uses the public Android test identity. Use disposable documents and install updates from a verified run. A private distribution identity uses the separate package `org.sgmy.aegisub`. See [packaging and signature checks](docs/audit-packaging.md).
 
-### 3. Real-Time Encrypted Collaboration (`aegisub-collab`)
-- **100% Wire-Compatible** with `samgum/Aegisub` C++ clients & Relay servers!
-- **End-to-End Encryption**: AES-256-GCM payload sealing (`nonce12 || ct || tag16`), HKDF-SHA256 Zero-Knowledge Invite Key Wrapping (`SGMY-XXXX-XXXX`), 8192-entry anti-replay nonce FIFO, `0xA5` 16-byte big-endian binary framing with zlib compression (`>512 B`, 32 MiB decompression guard).
-- **Permissions & Sync Engine**: 11 permission bits, 7 role presets (`Host`, `CoHost`, `Editor`, `Timer`, `Translator`, `Typesetter`, `Viewer`), 3-way field-level merge (500-revision history), per-user `CollabUndoStack` (depth 100), epoch-fenced `HostFailoverMachine`, WSS Relay + LAN Host (TCP `36921`) + UDP LAN Discovery (`36922`), chat & RAM-only image sharing.
+### Desktop media and fonts
 
-### 4. AI Suite, CJK Tools, Control Bridge & MCP (`aegisub-ai`, `aegisub-tools`, `aegisub-cli`)
-- **AI Suite**: 10 LLM presets (DeepSeek, DeepSeek Pro V4, Gemini, OpenRouter, Bailian Qwen 3.8, OpenAI, xAI Grok, Ollama, LM Studio, Custom) + 8 Audio Timing presets (Gemini Multimodal, OpenRouter, OpenAI Transcribe, Groq Whisper, Qwen Omni, SiliconFlow, Local Whisper, Local Forced Aligner). Session-only in-memory API keys, 3-attempt auto-compat fallback, tag placeholder guard (`⟦0⟧`), **AI Grammar Analysis**, **AI Batch Translate** (4 output modes + 2-pass auto-review), **AI Review**, and **AI Timing** (with silence-aware 50ms RMS audio chunker).
-- **SGMY CJK, Japanese & Lyric Tools**: Fix Common Subtitle Errors, Stitch Timings (with history), Check Style Overlaps, Subtitle Text Cleanup, Pure-Rust Chinese Simplified/Traditional Conversion, Paired Punctuation Checker (11 pairs + apostrophe-aware), Japanese Furigana Annotation (`{sgmy-furigana}` + optional SudachiPy), Music Lyrics Scroll Generator (`\move` + cubic-out easing), LRC/TTML Workbench, Timing Post-Processor, Kanji Timer, and Spellchecker.
-- **Local Control Bridge & MCP Server**: Loopback `127.0.0.1` Bearer-authenticated HTTP REST API (`/health` + 14 `/api/*` endpoints) and `aegisub-cli mcp` JSON-RPC 2.0 stdio MCP server exposing 15 tools plus offline `convert`/`inspect`.
+Install **FFmpeg and FFprobe** and make both executables available to the application on `PATH` for MP4, MKV, HEVC and other compressed media. On Debian-family systems use `sudo apt install ffmpeg libass9`. On macOS with Homebrew use `brew install ffmpeg libass`. On Windows check `where.exe ffmpeg` and `where.exe ffprobe` and reopen the editor after changing PATH. The desktop packages do not embed FFmpeg. A desktop launcher can inherit a different PATH from a terminal.
 
-### 5. Automation 4 (Lua + MoonScript), Localization & Adaptive Cross-Platform GUI (`aegisub-automation`, `aegisub-i18n`, `aegisub-commands`, `aegisub-app`)
-- **Lua & MoonScript Automation 4**: Embedded vendored Lua 5.4 runtime with Lua 5.1/5.2 compatibility shims **plus a pure-Rust MoonScript (`.moon`) transpiler**, exposing the full `aegisub.*` API, 1-based `LuaAssFile`, 10 config dialog widget classes, `aegisub.re`, `aegisub.unicode`, `aegisub.lfs`, `aegisub.clipboard`, `aegisub.util`, `karaskel`, and all **7** bundled upstream autoload scripts (including `select-overlaps.moon`).
-- **35 Languages**: Pure-Rust `.po` parser and GNU plural AST evaluator bundling all 34 upstream `.po` catalogs + `en_US` (including complete Simplified Chinese `zh_CN` and Traditional Chinese `zh_TW`).
-- **339 Built-in Commands & Adaptive Desktop/Android GUI**: Built with `egui`/`eframe` featuring the classic 4-quadrant desktop layout + multi-viewport **Detached Video** on Windows/macOS/Linux, an adaptive touch-friendly multi-pane layout + Kotlin SAF (`SafDocumentHelper`) & low-latency `AudioTrackBridge` on Android, 84 embedded Aegisub 16×16 toolbar PNG icons, live embedded `ControlBridgeServer`, non-blocking Tokio workers for AI/Collab/Updates, synced 60 FPS audio-video playback, automatic embedded MKV subtitle track picker, virtualized 12-column subtitle grid, syntax-highlighted edit box, all 46+ dialogs, and 11-page Preferences.
+The GUI and renderer share [Noto Sans CJK SC Regular](assets/fonts/README.md) under the SIL OFL. System CJK faces retain their TTC index. The renderer can also use embedded ASS font attachments. On desktop the Video preferences expose libass when its ABI is available. Linux looks for `libass.so.9`, Windows uses `libass-9.dll` with its dependencies beside the executable, and macOS checks the application Frameworks directory and common Homebrew prefixes. Android uses the Rust renderer and system video decoding. [Renderer notes](docs/audit-render.md) cover font coverage, effects and outstanding comparisons.
 
-See [docs/parity/PARITY_MATRIX.md](docs/parity/PARITY_MATRIX.md) for the full 1-to-1 parity audit against `samgum/Aegisub` v3.5.1.
+## Editing workflow
 
----
+1. Open a subtitle document or drop it on the window. Use the style editor to change font, outline, shadow, alignment, spacing and margins. Check the live preview before applying.
+2. Open a video. The desktop decoder keeps a running FFmpeg pipe and a bounded frame cache. Background tasks index keyframes and prepare the soundtrack. A manual keyframe list takes priority. The MKV picker lists supported text tracks. An embedded subtitle track opens as a separate document.
+3. Use the wheel over the image to zoom around the pointer. Select a fixed percentage, **Fit**, or **Pan**. Drag with the middle mouse button to move a magnified frame. Drag either pane divider to enlarge the preview or the editor. Double-click a divider to restore the default proportions.
+4. Use the waveform or spectrum with the timing markers, step by frame, and split, join or audition karaoke syllables. The speed control spans 0.25×–4×. For detailed work use the seven visual tools for position, movement, rotation, scaling and clipping. Check rendered-width or character-count overflow highlighting.
+5. Save an editable ASS master before converting. The editor prompts for pending changes. The Backup preferences control recovery copies. On Android use the system document picker. An imported file may require a local mirror and additional storage for decoded audio.
 
-## Verification & Test Coverage
+### Interchange and tools
 
-- **356 automated unit & integration tests** passing on both **Linux (`x86_64`)** and **Windows (`x86_64-msvc`)**, including **68 real upstream fixture files** (`tests/fixtures/{vfr,keyframe,charset,options,automation}`) ported directly from `samgum/Aegisub`.
-- **`cargo clippy --workspace --all-targets --no-deps`** clean in CI.
-- **Installable Android APK** (`app-debug.apk` + `libaegisub_app.so`) built & uploaded automatically on every CI run.
+| Area | Behavior and limitations |
+|---|---|
+| Read and write | ASS, SSA, SRT, LRC including word timing, TTML/DFXP including selected Apple Music metadata and background vocals, MicroDVD, TTXT and plain text. Format conversion can lose styling or timing precision. |
+| Import or export | Import Matroska text tracks. Export EBU Tech 3264 STL, Encore and TranStation. Legacy encodings cannot represent every character. See [interchange tests](docs/audit-formats.md). |
+| SGMY tools | Timing repair, stitching, overlap checks, text cleanup, paired punctuation, [Chinese conversion](docs/audit-chinese.md), Japanese furigana, scrolling lyrics and the LRC/TTML workbench. Automatic Japanese readings require desktop Python with SudachiPy and a dictionary. |
+| AI | Grammar analysis, translation, proofreading and audio timing use configured endpoints. A request may transmit text or audio to the chosen provider. Review the selected range and output mode. Timing can replace lines by midpoint inside a range, append, replace all or update mapped lines. |
+| Automation 4 | Bundled Lua and MoonScript macros, script management, interactive parameters and export filters. Only run trusted scripts. See [tested macros and compatibility limits](docs/audit-automation.md). |
+| Collaboration | Host or join from the Collaboration menu. LAN and relay transports exchange encrypted snapshots, edit operations, presence and chat. Invitations can contain room credentials. Keep them private. [C++ interoperability](docs/audit-collab.md) describes which exchanges have been exercised. |
 
----
+## CLI and MCP
 
-## CLI & MCP Quickstart
+The command below inspects the first five rows. Conversion and inspection work without the GUI. Both executables are in the same release bundle.
 
-```bash
-# Start JSON-RPC 2.0 stdio MCP server (15 tools for AI coding agents)
-aegisub-cli mcp
+```sh
+aegisub-cli inspect assets/samples/harbour.ass --from 1 --to 5
+aegisub-cli convert assets/samples/harbour.ass harbour.srt
+```
 
-# Offline subtitle format conversion (ASS, SSA, SRT, LRC, TTML/DFXP, MKV, EBU STL, MicroDVD, TTXT, TXT)
-aegisub-cli convert input.lrc output.ass
-aegisub-cli convert input.ttml output.ass
-aegisub-cli inspect movie.ass --from 1 --to 20
+For live commands launch the editor and check **Control Bridge & MCP**. The bridge listens on loopback. The CLI discovers its connection through the application profile. Use `--control-file` or `AEGISUB_CONTROL_FILE` to select a separate instance. Keep the discovery file private.
 
-# Live control of a running Aegisub-Rust GUI (auto-discovers control_bridge.json)
+```sh
+aegisub-cli health
 aegisub-cli status
-aegisub-cli qa
-aegisub-cli lines shift --ms -200
+aegisub-cli qa --max-cps 18
+aegisub-cli seek --frame 24
+aegisub-cli capture --frame 24 --output frame.png
+aegisub-cli mcp
 ```
 
----
+MCP uses JSON-RPC over stdio. Configure an absolute executable path in your client.
 
-## Workspace Architecture
-
-| Crate | Responsibility |
-| :--- | :--- |
-| `crates/aegisub-core` | Full `libaegisub` port (time, color, lexer, VFR, YCbCr, charset, kana, hotkeys, options, paths, etc.) |
-| `crates/aegisub-ass` | ASS data model, 56 override tags, parser, exporter, resampler, undo/selection/search controllers |
-| `crates/aegisub-formats` | All 12 subtitle format readers/writers + pure-Rust Matroska EBML subtitle extractor |
-| `crates/aegisub-audio` | Multi-codec audio providers, WSOLA 0.25×–4.0× tempo, limiter, FFT, waveform/spectrum, timing controllers, chunker |
-| `crates/aegisub-video` | HDR10/HLG 16-bit tonemapper, Dolby Vision handling, video providers, cache, async pipeline, 7 visual tools |
-| `crates/aegisub-render` | Pure-Rust ASS subtitle rasterizer, tight bounding boxes, dual-mode overflow checker, font collector |
-| `crates/aegisub-collab` | Wire-compatible E2EE crypto, permissions, 0xA5 binary protocol, 3-way merge, failover, WSS/LAN transports |
-| `crates/aegisub-ai` | OpenAI/Gemini/Whisper/LocalAligner AI client, grammar analysis, translate, review, and audio timing |
-| `crates/aegisub-tools` | SGMY batch timing, CJK cleanup/S2T/pair check, furigana, lyric scroll, LRC/TTML workbench, Control Bridge |
-| `crates/aegisub-i18n` | 31-language `.po` parser & gettext runtime |
-| `crates/aegisub-automation` | Lua Automation 4 engine, `LuaAssFile`, config dialogs, preloaded modules, script managers |
-| `crates/aegisub-commands` | All 339 built-in commands, menu/toolbar/hotkey JSON loaders, and hotkey migrations |
-| `crates/aegisub-cli` | `aegisub-cli` binary (MCP stdio server, offline converter/inspector, live Control Bridge CLI) |
-| `crates/aegisub-app` | Cross-platform GUI application (`aegisub-rust` desktop binary + `libaegisub_app.so` Android library) |
-| `android/` | Android Gradle/Kotlin/NDK wrapper project (`arm64-v8a`, `armeabi-v7a`, `x86_64`) |
-
----
-
-## Building & CI
-
-### GitHub Actions CI (Recommended)
-Every push runs automated builds and full workspace unit/integration tests on **Linux (`x86_64`)**, **Windows (`x86_64-msvc`)**, and **Android (`aarch64-linux-android`)**. macOS builds can be triggered on demand via `workflow_dispatch` or version tags (`v*`).
-
-### Local Commands (Linux / Windows / macOS)
-```bash
-# Run full workspace unit & integration tests
-cargo test --workspace
-
-# Build GUI + CLI/MCP binaries in release mode
-cargo build --release -p aegisub-app -p aegisub-cli
-
-# Run CLI / MCP server
-cargo run -p aegisub-cli -- mcp
-cargo run -p aegisub-cli -- convert input.lrc output.ass
+```json
+{"mcpServers":{"aegisub":{"command":"/usr/bin/aegisub-cli","args":["mcp"]}}}
 ```
 
-### Building for Android
-Requires Rust Android targets (`aarch64-linux-android`), `cargo-ndk`, Android SDK, and NDK:
-```bash
-rustup target add aarch64-linux-android armv7-linux-androideabi x86_64-linux-android
-cargo install cargo-ndk
-cargo ndk -t arm64-v8a -o android/app/src/main/jniLibs build --release -p aegisub-app --lib --no-default-features --features android
-cd android && ./gradlew assembleRelease
+The 15 tools cover status, line listing, batch edits, selection, style listing and updates, script information, open, save, undo/redo, seek, capture, QA, translation and conversion. [The integration test](tests/gui_mcp.py) drives the release GUI in an isolated profile and uses a local translation fixture. It does not verify an external model's output.
+
+## Building and verifying
+
+This project uses a 14-crate Cargo workspace. The [CI definition](.github/workflows/ci.yml) lists native dependencies, stable Rust, workspace tests, Clippy, release builds and packaging. For a remote build use GitHub Actions or the following commands in a checkout with workflow access.
+
+```sh
+gh workflow run ci.yml --ref main
+gh workflow run android-smoke.yml --ref main
+gh workflow run macos-universal.yml --ref main
+gh workflow run release.yml --ref main -f include_macos=true
 ```
 
----
+Regular pushes run Linux, Windows and Android. macOS is opt-in or tag-triggered. Android uses JDK 21, Gradle 8.10.2, cargo-ndk and Android NDK. The [emulator job](.github/workflows/android-smoke.yml) runs separately with a test input method that is excluded from distributable builds. [Android details](docs/audit-android.md) distinguish emulator results from physical device coverage.
+
+With an existing desktop executable, run `aegisub-rust --screenshot-suite screenshots` on a sufficiently large display. The Linux runner uses Xvfb at 1920×1200 and software OpenGL. The **gui-screenshots** artifact includes PNGs and a playback report. **command-dispatch** records observed effects for isolated command fixtures. Registration, dispatch and visual inspection provide different evidence. See [the audit](docs/AUDIT_GAPS.md) before relying on a particular workflow.
 
 ## License
 
-Licensed under **BSD-3-Clause** — see [LICENSE](LICENSE) for details.
+See [LICENSE](LICENSE), [font terms](assets/fonts/OFL.txt), [ICU data terms](assets/icu/LICENSE) and [upstream icon provenance](assets/icons/README.md). Third-party tools and optional libraries retain their own licenses.

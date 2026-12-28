@@ -1767,7 +1767,7 @@ fn show_search_replace_dialog(
     } else {
         "Find"
     };
-    egui::Window::new(title)
+    egui::Window::new(tr(title))
         .open(&mut open)
         .default_size([440.0, 260.0])
         .show(egui_ctx, |ui| {
@@ -1797,7 +1797,7 @@ fn show_search_replace_dialog(
                     (SearchField::Actor, "Actor"),
                     (SearchField::Effect, "Effect"),
                 ] {
-                    ui.selectable_value(&mut st.search_settings.field, f, lbl);
+                    ui.selectable_value(&mut st.search_settings.field, f, tr(lbl));
                 }
             });
             ui.separator();
@@ -1907,7 +1907,7 @@ fn show_select_lines_dialog(
                     (SearchField::Actor, "Actor"),
                     (SearchField::Effect, "Effect"),
                 ] {
-                    ui.selectable_value(&mut st.sl_field, f, lbl);
+                    ui.selectable_value(&mut st.sl_field, f, tr(lbl));
                 }
             });
             ui.horizontal(|ui| {
@@ -2732,7 +2732,7 @@ fn show_translation_assistant_dialog(
     let row_num = ctx.selection.active_line_idx.map(|i| i + 1).unwrap_or(0);
     let total = ctx.subs.file().events.len();
 
-    egui::Window::new(format!("Translation Assistant ({row_num}/{total})"))
+    egui::Window::new(format!("{} ({row_num}/{total})",tr("Translation Assistant")))
         .open(&mut open)
         .default_size([480.0, 280.0])
         .show(egui_ctx, |ui| {

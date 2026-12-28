@@ -30,3 +30,7 @@ Windows 安装器使用 Inno Setup 6.5+ [官方语言包](https://jrsoftware.org
 ## 人工验收边界
 
 以上为脚本检查项。每次构建以具体运行的日志和产物为准。还需在干净系统安装和升级，确认图标、启动、文件关联、中文路径与用户数据保留。Android 需在目标 ABI 验证安装、启动、触摸键盘、SAF 和音频。macOS 需检查 Finder 拖入安装、首次启动和系统安全提示。
+
+## 扩展打包核查
+
+[8665f1e 手动 Release](https://github.com/samgum/aegisub-rust/actions/runs/52188922778) 的 Linux、Windows 及 Android 三个打包任务均成功。Android 通用 APK 内含 arm64-v8a、armeabi-v7a 和 x86_64 三套原生库。该次 macOS ARM64 任务未获得 GitHub 托管运行器，平台取消了该任务。新增[手动双架构工作流](../.github/workflows/macos-universal.yml)，使用 Intel Mac 测试并交叉构建 arm64，合并后用 lipo、codesign 和 hdiutil 核验。日常推送不启动 macOS。

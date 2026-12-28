@@ -924,7 +924,7 @@ pub fn show_video_box(
                 slider_rect,
                 1.0,
                 Stroke::new(
-                    1.0,
+                    1.0_f32,
                     if slider_resp.has_focus() {
                         Color32::from_rgb(40, 113, 185)
                     } else {

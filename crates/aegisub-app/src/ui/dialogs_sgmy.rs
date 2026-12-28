@@ -31,7 +31,6 @@ use aegisub_collab::{
     RoomPolicy, SyncTargetKind, DEFAULT_LAN_PORT,
 };
 use aegisub_commands::AppContext;
-use aegisub_core::Time;
 use aegisub_formats::{LrcSubtitleFormat, SubtitleFormat, TtmlSubtitleFormat};
 use aegisub_tools::{
     apply_furigana_annotations, apply_untimed_translation, autofill_readings_sudachipy,
@@ -414,17 +413,15 @@ impl SgmyDialogsState {
 
 /// Convert an [`AssFile`] into a wire-compatible [`DocumentShadow`] for starting collaboration.
 pub fn ass_file_to_shadow(file: &AssFile) -> DocumentShadow {
-    let mut sh = DocumentShadow::default();
-    sh.info = file
-        .info
-        .iter()
-        .map(|i| (i.key.clone(), i.value.clone()))
-        .collect();
-    sh.styles_raw = file
-        .styles
-        .iter()
-        .map(|s| s.get_entry_data().to_string())
-        .collect();
+    let mut sh = DocumentShadow {
+        info: file.info.iter().map(|i| (i.key.clone(), i.value.clone())).collect(),
+        styles_raw: file.styles.iter().map(|s| s.get_entry_data().to_string()).collect(),
+        extradata: file.extradata.iter().map(|e| aegisub_collab::ExtradataEntry {
+            id: e.id, key: e.key.clone(), value: e.value.clone(),
+        }).collect(),
+        next_extradata_id: file.next_extradata_id,
+        ..Default::default()
+    };
     for (idx, ev) in file.events.iter().enumerate() {
         let uid = if ev.sync_uid != 0 {
             ev.sync_uid
@@ -449,10 +446,6 @@ pub fn ass_file_to_shadow(file: &AssFile) -> DocumentShadow {
             },
         );
     }
-    sh.extradata=file.extradata.iter().map(|e| aegisub_collab::ExtradataEntry {
-        id:e.id, key:e.key.clone(), value:e.value.clone()
-    }).collect();
-    sh.next_extradata_id = file.next_extradata_id;
     sh
 }
 

@@ -36,6 +36,46 @@ const SCENES: &[&str] = &[
     "28-mobile-tools",
     "29-laptop",
     "30-timing",
+    "31-about",
+    "32-language",
+    "33-attachments",
+    "34-automation-manager",
+    "35-open-autosave",
+    "36-font-picker",
+    "37-dummy-video",
+    "38-export",
+    "39-fonts-collector",
+    "40-jump-to",
+    "41-kanji-timer",
+    "42-log",
+    "43-paste-over",
+    "44-properties",
+    "45-resample-resolution",
+    "46-find",
+    "47-replace",
+    "48-select-lines",
+    "49-shift-times",
+    "50-spellchecker",
+    "51-style-manager",
+    "52-styling-assistant",
+    "53-text-import",
+    "54-timing-post-processor",
+    "55-translation-assistant",
+    "56-updates",
+    "57-video-details",
+    "58-custom-aspect-ratio",
+    "59-ai-analysis-settings",
+    "60-ai-review",
+    "61-collab-host",
+    "62-collab-join",
+    "63-fix-common-errors",
+    "64-stitch-timings",
+    "65-style-overlap-check",
+    "66-text-cleanup",
+    "67-chinese-convert",
+    "68-pair-check",
+    "69-control-bridge",
+    "70-mkv-picker",
 ];
 
 pub(crate) struct Suite {
@@ -130,6 +170,84 @@ impl Suite {
                 if self.scene == 29 {
                     state.dialogs.sgmy.ai_timing_open = true;
                 }
+            }
+            30.. => {
+                use aegisub_commands::DialogRequest as Dialog;
+                // The QA profile never reads local recovery files, emits network
+                // requests or starts a collaboration transport.
+                let request = match self.scene {
+                    30 => Dialog::About,
+                    31 => Dialog::Language,
+                    32 => Dialog::Attachments,
+                    33 => Dialog::AutomationManager,
+                    34 => {
+                        state.dialogs.standard.autosave_open = true;
+                        return;
+                    }
+                    35 => Dialog::FontPicker,
+                    36 => Dialog::DummyVideo,
+                    37 => Dialog::Export,
+                    38 => Dialog::FontsCollector,
+                    39 => Dialog::JumpTo,
+                    40 => Dialog::KanjiTimer,
+                    41 => Dialog::Log,
+                    42 => Dialog::PasteOver,
+                    43 => Dialog::Properties,
+                    44 => Dialog::ResampleResolution,
+                    45 => Dialog::FindReplace { replace: false },
+                    46 => Dialog::FindReplace { replace: true },
+                    47 => Dialog::SelectLines,
+                    48 => Dialog::ShiftTimes,
+                    49 => Dialog::Spellchecker,
+                    50 => Dialog::StyleManager,
+                    51 => Dialog::StylingAssistant,
+                    52 => {
+                        state.dialogs.standard.txt_import_open = true;
+                        return;
+                    }
+                    53 => Dialog::TimingPostProcessor,
+                    54 => Dialog::TranslationAssistant,
+                    55 => Dialog::Updates,
+                    56 => Dialog::VideoDetails,
+                    57 => Dialog::CustomAspectRatio,
+                    58 => Dialog::AiAnalysisSettings,
+                    59 => Dialog::AiReview,
+                    60 => Dialog::CollabHost,
+                    61 => Dialog::CollabJoin,
+                    62 => Dialog::FixCommonErrors,
+                    63 => Dialog::StitchTimings,
+                    64 => Dialog::StyleOverlapCheck,
+                    65 => Dialog::TextCleanup,
+                    66 => Dialog::ChineseConvert,
+                    67 => Dialog::PairCheck,
+                    68 => Dialog::ControlBridge,
+                    69 => {
+                        let tracks = [
+                            (1, "zh", "简体中文"),
+                            (2, "ja", "日本語"),
+                            (3, "en", "English"),
+                        ]
+                        .into_iter()
+                        .map(
+                            |(track_number, language, name)| aegisub_formats::MkvSubtitleTrack {
+                                track_number,
+                                codec_id: "S_TEXT/ASS".into(),
+                                language: language.into(),
+                                name: name.into(),
+                            },
+                        )
+                        .collect();
+                        state
+                            .dialogs
+                            .mkv_picker
+                            .open_for_tracks("harbour.mkv".into(), tracks);
+                        return;
+                    }
+                    _ => unreachable!(),
+                };
+                state
+                    .dialogs
+                    .open_dialog_request(request, &mut state.ctx, Some(ctx), false);
             }
             _ => {}
         }

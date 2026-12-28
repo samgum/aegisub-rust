@@ -509,7 +509,7 @@ pub fn show_audio_box(
         let mut tick = vis_start_ms - vis_start_ms.rem_euclid(step);
         while tick <= vis_end_ms {
             let x = ms_to_x(tick);
-            painter.vline(x, ruler.y_range(),Stroke::new(1.0,Color32::from_rgb(80,142,220)));
+            painter.vline(x, ruler.y_range(),Stroke::new(1.0_f32,Color32::from_rgb(80,142,220)));
             let t = if step < 1000 { format!("{:.1}",tick as f64/1000.0) }
                 else { format!("{:02}:{:02}",tick/60000,(tick/1000)%60) };
             let label=painter.layout_no_wrap(t,FontId::monospace(12.0),Color32::LIGHT_BLUE);

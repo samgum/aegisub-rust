@@ -424,3 +424,196 @@ Save your current project before joining.	请先保存当前项目，再加入�
 Loaded Android video preview	已打开视频预览	已開啟視訊預覽
 Noise audio loaded	已载入测试噪声	已載入測試雜訊
 Silent audio loaded	已载入空白音频	已載入空白音訊
+0: Smart (top wider)	0 智能换行（上行较宽）	0 智慧換行（上行較寬）
+1: End-of-line	1 仅行尾换行	1 僅行尾換行
+2: No word wrap	2 不自动换行	2 不自動換行
+3: Smart (bottom wider)	3 智能换行（下行较宽）	3 智慧換行（下行較寬）
+<- Copy to Storage	← 复制到样式库	← 複製到樣式庫
+AI Batch Proofread & Review	AI 批量审校	AI 批次審校
+AI Settings (All 10 Presets)	AI 设置（10 个预设）	AI 設定（10 個預設）
+AR Mode:	宽高比模式	寬高比模式
+ASS:	ASS	ASS
+About Aegisub-Rust	关于 Aegisub-Rust	關於 Aegisub-Rust
+Accept Link	确认匹配	確認匹配
+Access Token:	访问令牌	訪問令牌
+Action:	操作	操作
+Add Lead-In	添加前导时间	新增前導時間
+Add Lead-Out	添加尾随时间	新增尾隨時間
+Add to Dictionary	加入词典	加入詞典
+Aegisub-Rust (SGMY Fork v3.5.1)	Aegisub-Rust（SGMY 3.5.1）	Aegisub-Rust（SGMY 3.5.1）
+Affect selected lines only	仅处理选中行	僅處理選中行
+Affect:	影响范围	影響範圍
+All	全部	全部
+Allow join via share link	允许通过分享链接加入	允許透過分享連結加入
+Anchor:	锚点	錨點
+Apply Checked	应用勾选项	應用勾選項
+Apply Matched Karaoke to Dest Line	应用匹配结果到目标行	應用匹配結果到目標行
+Aspect Ratio (0.5 .. 5.0):	宽高比（0.5–5.0）	寬高比（0.5–5.0）
+Attach	添加附件	新增附件
+Attachment Manager	附件管理器	附件管理器
+Auto-Match	自动匹配	自動匹配
+Auto-start Control Bridge on launch	启动时开启控制桥	啟動時開啟控制橋
+Backward	向前移动	向前移動
+Base URL:	服务地址	服務地址
+Check double spaces	检查连续空格	檢查連續空格
+Checkerboard pattern	棋盘格	棋盤格
+Clean CJK periods (。)	清理中文句号（。）	清理中文句號（。）
+Collapse double spaces	合并连续空格	合併連續空格
+Commit & Next	提交并转到下一行	提交併轉到下一行
+Commit and go to next line	提交并转到下一行	提交併轉到下一行
+Control Bridge & MCP Settings	控制桥与 MCP 设置	控制橋與 MCP 設定
+Convert YCbCr Colorspace Matrix	转换 YCbCr 色彩矩阵	轉換 YCbCr 色彩矩陣
+Copy	复制	複製
+Copy MCP JSON	复制 MCP 配置	複製 MCP 配置
+Copy Token	复制令牌	複製令牌
+Copy to Script ->	复制到脚本 →	複製到指令碼 →
+Cross-platform subtitle editor for Windows, macOS, Linux, and Android.	适用于 Windows、macOS、Linux 和 Android 的跨平台字幕编辑器	適用於 Windows、macOS、Linux 和 Android 的跨平臺字幕編輯器
+Current Line:	当前行	當前行
+Current Script	当前脚本	當前指令碼
+Current Version: Aegisub-Rust 3.5.1 (SGMY Fork)	当前版本 Aegisub-Rust 3.5.1（SGMY）	當前版本 Aegisub-Rust 3.5.1（SGMY）
+Custom Aspect Ratio	自定义宽高比	自定義寬高比
+Default Join Role:	默认成员角色	預設成員角色
+Dest Style (Untimed):	目标样式（未打轴）	目標樣式（未打軸）
+Destination:	目标位置	目標位置
+Dialogue	对白	對白
+Doesn't match	不匹配	不匹配
+Dst +	目标 +	目標 +
+Dst -	目标 −	目標 −
+Dummy Video Options	虚拟视频设置	虛擬影片設定
+Duplicate	复制	複製
+EBU Tech 3264 STL Options	EBU Tech 3264 STL 选项	EBU Tech 3264 STL 選項
+Edit current style	编辑当前样式	編輯當前樣式
+Enable Thinking	开启思考	開啟思考
+End before/after:	结束前后	結束前後
+End times only	仅结束时间	僅結束時間
+Enforce minimum gap	确保最小间隔	確保最小間隔
+Exact match	完全匹配	完全匹配
+Extend short durations	延长过短行	延長過短行
+Extract	提取	提取
+Field:	字段	欄位
+File:	文件	檔案
+Fix Errors	修复错误	修復錯誤
+Forward	向后移动	向後移動
+Frame:	帧	幀
+Framerate (fps):	帧率（fps）	幀率（fps）
+Frames:	帧数	幀數
+From Video	从视频获取	從影片獲取
+HSL (0..255)	HSL（0–255）	HSL（0–255）
+HSV (0..255)	HSV（0–255）	HSV（0–255）
+HTML:	HTML	HTML
+Host Collaboration Room (E2EE)	创建协作房间（端到端加密）	建立協作房間（端到端加密）
+Import	导入	匯入
+In field:	搜索字段	搜尋欄位
+Inclusive End Times	包含结束帧	包含結束幀
+Insert \fn	插入 \fn	插入 \fn
+Intersect	交集	交集
+Invite Code (optional):	邀请码（可选）	邀請碼（可選）
+Invite label:	邀请备注	邀請備註
+Issue Single-Use Invite	创建一次性邀请	建立一次性邀請
+Join	加入	加入
+Join Collaboration Room	加入协作房间	加入協作房間
+Join Password (optional):	加入密码（可选）	加入密碼（可選）
+Jump Frame	跳转到帧	跳轉到幀
+Jump Time	跳转到时间	跳轉到時間
+Jump To	跳转	跳轉
+LAN Host (TCP 36921)	局域网主机（TCP 36921）	區域網主機（TCP 36921）
+LAN Port:	局域网端口	區域網埠
+Lead-In (ms):	前导时间（毫秒）	前導時間（毫秒）
+Lead-Out (ms):	尾随时间（毫秒）	尾隨時間（毫秒）
+Log Viewer	日志查看器	日誌檢視器
+Loopback HTTP REST API (127.0.0.1) with Bearer token authentication for aegisub-cli & MCP agents.	仅监听本机回环地址 127.0.0.1，使用访问令牌验证 CLI 和 MCP 请求。	僅監聽本機迴環地址 127.0.0.1，使用訪問令牌驗證 CLI 和 MCP 請求。
+MCP Configuration JSON:	MCP 配置 JSON	MCP 配置 JSON
+Margins (L/R/T/B):	边距（左 / 右 / 上 / 下）	邊距（左 / 右 / 上 / 下）
+Match case	区分大小写	區分大小寫
+Match:	匹配内容	匹配內容
+Max Gap (ms):	最大间隔（毫秒）	最大間隔（毫秒）
+Max Line Len:	每行最多字符	每行最多字元
+Max Tokens:	最大令牌数	最大令牌數
+Max dur (ms):	最长时长（毫秒）	最長時長（毫秒）
+Max gap (ms):	最大间隔（毫秒）	最大間隔（毫秒）
+Max overlap (ms):	最大重叠（毫秒）	最大重疊（毫秒）
+Min dur (ms):	最短时长（毫秒）	最短時長（毫秒）
+Next	下一行	下一行
+Next Start	后一行开始时间	後一行開始時間
+Nickname:	昵称	暱稱
+No active subtitle line.	未选中字幕行。	未選中字幕行。
+No embedded font or graphic attachments.	没有内嵌字体或图片附件。	沒有內嵌字型或圖片附件。
+No spelling errors remaining.	未发现其他拼写错误。	未發現其他拼寫錯誤。
+No suggestions yet. Click Run Review.	点击“开始审校”获取建议。	點選“開始審校”獲取建議。
+No video currently loaded.	尚未打开视频。	尚未開啟影片。
+Normalize curly quotes (“”) to ASCII	将弯引号替换为直引号	將彎引號替換為直引號
+Paste Over	选择性粘贴	選擇性貼上
+Plain Text Import Options	纯文本导入选项	純文字匯入選項
+Play Audio	播放音频	播放音訊
+Preferred Port (0 = auto):	首选端口（0 为自动）	首選埠（0 為自動）
+Prev	上一行	上一行
+Prev Line	上一行	上一行
+Previous End	前一行结束时间	前一行結束時間
+Process	处理	處理
+Provider Preset:	服务预设	服務預設
+RGB	RGB	RGB
+Re-scan	重新扫描	重新掃描
+Regex	正则表达式	正則表示式
+Regular expression	正则表达式	正則表示式
+Relay Server (WSS)	中继服务器（WSS）	中繼伺服器（WSS）
+Relay URL:	中继地址	中繼地址
+Remove whitespace-only empty lines	移除仅含空白的行	移除僅含空白的行
+Replace CJK commas (，) with space	将中文逗号替换为空格	將中文逗號替換為空格
+Replace Next	替换下一处	替換下一處
+Require host approval	需要主持人批准	需要主持人批准
+Resample	重采样	重取樣
+Restart Control Bridge	重启控制桥	重啟控制橋
+Run AI Grammar & Translation Analysis on active line	分析当前行的语法和翻译	分析當前行的語法和翻譯
+Run Cleanup	开始清理	開始清理
+Run Review	开始审校	開始審校
+Scan	扫描	掃描
+Scan Subtitles	扫描字幕	掃描字幕
+Search:	搜索	搜尋
+Select Font (\fn)	选择字体（\fn）	選擇字型（\fn）
+Select fields to overwrite from clipboard:	选择剪贴板要覆盖的字段	選擇剪貼簿要覆蓋的欄位
+Selection onward	从所选行到末尾	從所選行到末尾
+Session API Key (RAM only):	会话 API 密钥（仅存内存）	會話 API 金鑰（僅存記憶體）
+Set	设置	設定
+Share Link / Room Code / IP:Port:	分享链接、房间号或地址与端口	分享連結、房間號或地址與埠
+Skip UPPERCASE	跳过全大写词	跳過全大寫詞
+Skip comments	跳过注释	跳過註釋
+Skip override tags	跳过特效标签	跳過特效標籤
+Snap to video frame boundaries	吸附到视频帧边界	吸附到影片幀邊界
+Snap to video keyframes	吸附到视频关键帧	吸附到影片關鍵幀
+Source Style (Timed):	源样式（已打轴）	源樣式（已打軸）
+Src +	源 +	源 +
+Src -	源 −	源 −
+Start / Load Pair	开始或载入配对	開始或載入配對
+Start Control Bridge	启动控制桥	啟動控制橋
+Start Hosting	创建房间	建立房間
+Start and End times	开始和结束时间	開始和結束時間
+Start before/after:	开始前后	開始前後
+Start times only	仅开始时间	僅開始時間
+Status: STOPPED	服务已停止	服務已停止
+Stitch	缝合	縫合
+Stop Control Bridge	停止控制桥	停止控制橋
+Storage Catalog	样式库	樣式庫
+Strip trailing whitespace	移除行尾空白	移除行尾空白
+Subtract	差集	差集
+Suggestions:	建议	建議
+TV Standard:	电视标准	電視標準
+Temp:	温度	溫度
+Test Connection	测试连接	測試連線
+Time:	时间	時間
+Times:	时间	時間
+Translate Alignments	转换对齐方式	轉換對齊方式
+Trim overlapping timings	修剪重叠时间	修剪重疊時間
+Trim overly long durations	缩短过长行	縮短過長行
+Type style:	输入样式	輸入樣式
+Undo Link	撤销匹配	撤銷匹配
+Version Check	检查更新	檢查更新
+Wrap Style:	换行方式	換行方式
+• 12 Subtitle Formats (ASS, SSA, SRT, LRC, TTML, EBU STL, MKV, etc.)	• 字幕与歌词格式（ASS、SSA、SRT、LRC、TTML、EBU STL、MKV 等）	• 字幕與歌詞格式（ASS、SSA、SRT、LRC、TTML、EBU STL、MKV 等）
+• AI Grammar Analysis, Batch Translate, Proofread & Forced Alignment	• AI 语法分析、批量翻译、审校与强制对齐	• AI 語法分析、批次翻譯、審校與強制對齊
+• Automation 4 (Lua 5.4) + Local Control Bridge & MCP	• Automation 4（Lua 5.4）、本地控制桥与 MCP	• Automation 4（Lua 5.4）、本地控制橋與 MCP
+• Pure-Rust tiny-skia ASS Renderer + 16-bit HDR10/HLG CPU Tonemapper	• Rust ASS 渲染器与 16 位 HDR10 / HLG 色调映射	• Rust ASS 渲染器與 16 位 HDR10 / HLG 色調對映
+• Real-time collaboration with end-to-end encryption	• 端到端加密的实时协作	• 端到端加密的即時協作
+Select Embedded MKV Subtitle Track	选择 MKV 内嵌字幕轨道	選擇 MKV 內嵌字幕軌道
+Choose an embedded subtitle track to load, or keep your current subtitles:	选择要导入的内嵌字幕轨，或保留当前字幕。	選擇要匯入的內嵌字幕軌，或保留目前字幕。
+Load Selected	载入选中项	載入選取項目
+Do not load embedded subtitles	不载入内嵌字幕	不載入內嵌字幕
