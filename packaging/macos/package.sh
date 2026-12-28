@@ -13,7 +13,7 @@ cp -R assets LICENSE README.md README_CN.md "$app/Contents/Resources/"
 cp assets/icons/aegisub.icns "$app/Contents/Resources/"
 for bin in aegisub-rust aegisub-cli; do
   install -m755 "target/release/$bin" "$app/Contents/MacOS/$bin"
-  lipo -verify_arch arm64 "$app/Contents/MacOS/$bin"
+  lipo "$app/Contents/MacOS/$bin" -verify_arch arm64
   codesign --force --sign - "$app/Contents/MacOS/$bin"
 done
 codesign --force --sign - "$app"

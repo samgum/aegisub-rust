@@ -6,30 +6,67 @@ on:
 permissions:
   contents: read
 
+env:
+  MACOSX_DEPLOYMENT_TARGET: '11.0'
+  CARGO_PROFILE_RELEASE_LTO: 'false'
+  CARGO_PROFILE_RELEASE_CODEGEN_UNITS: 8
+
 jobs:
-  universal:
-    name: macOS Intel tests and universal app
+  test:
+    name: macOS Intel workspace tests
     runs-on: macos-15-intel
-    timeout-minutes: 60
-    env:
-      MACOSX_DEPLOYMENT_TARGET: '11.0'
-      CARGO_PROFILE_RELEASE_LTO: 'false'
-      CARGO_PROFILE_RELEASE_CODEGEN_UNITS: 8
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo test --workspace --all-targets --no-fail-fast
+
+  build:
+    name: Build ${{ matrix.arch }} slice
+    runs-on: macos-15-intel
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        arch: [x86_64, aarch64]
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
         with:
-          targets: aarch64-apple-darwin,x86_64-apple-darwin
+          targets: ${{ matrix.arch }}-apple-darwin
       - uses: Swatinem/rust-cache@v2
-      - name: Run native workspace tests
-        run: cargo test --workspace --all-targets --no-fail-fast
-      - name: Build both architectures and combine Mach-O slices
+        with:
+          key: ${{ matrix.arch }}
+      - name: Build release GUI and CLI
+        run: cargo build --release -p aegisub-app -p aegisub-cli --target ${{ matrix.arch }}-apple-darwin
+      - uses: actions/upload-artifact@v4
+        with:
+          name: macos-slice-${{ matrix.arch }}
+          retention-days: 3
+          path: |
+            target/${{ matrix.arch }}-apple-darwin/release/aegisub-rust
+            target/${{ matrix.arch }}-apple-darwin/release/aegisub-cli
+          if-no-files-found: error
+
+  universal:
+    name: Sign and verify universal app
+    needs: [build, test]
+    runs-on: macos-15-intel
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: macos-slice-*
+          path: slices
+      - name: Combine and inspect both architectures
         run: |
-          cargo build --release -p aegisub-app -p aegisub-cli --target aarch64-apple-darwin --target x86_64-apple-darwin
           mkdir -p target/release
           for binary in aegisub-rust aegisub-cli; do
-            lipo -create target/{x86_64,aarch64}-apple-darwin/release/"$binary" -output target/release/"$binary"
-            lipo -verify_arch x86_64 arm64 target/release/"$binary"
+            lipo -create slices/macos-slice-{x86_64,aarch64}/"$binary" -output target/release/"$binary"
+            chmod +x target/release/"$binary"
+            lipo target/release/"$binary" -verify_arch x86_64 arm64
           done
       - name: Package signed application and verify disk image
         run: |
