@@ -18,15 +18,20 @@ def ffmpeg(*args):
 def check(directory, env, name, size, matrix, transfer, primaries, container):
     path = directory / f"{name}.{container}"
     # Encoded synthetic patterns test decoder selection and framing only.
+    code = {"bt709": 1, "smpte2084": 16, "arib-std-b67": 18}[transfer]
+    matrix_id = 1 if transfer == "bt709" else 9
+    vui = (f"hevc_metadata=colour_primaries={matrix_id}:transfer_characteristics={code}"
+           f":matrix_coefficients={matrix_id}")
+    tag = ["-tag:v", "hvc1"] if container == "mp4" else []
     ffmpeg("-f", "lavfi", "-i", f"testsrc2=size={size}:rate=24", "-frames:v", "8",
            "-pix_fmt", "yuv420p10le", "-c:v", "libx265", "-preset", "ultrafast",
            "-x265-params", "pools=2:frame-threads=1:keyint=4:log-level=error",
            "-colorspace", matrix, "-color_primaries", primaries, "-color_trc", transfer,
-           "-tag:v", "hvc1", path)
+           "-bsf:v", vui, *tag, path)
     info = json.loads(command("ffprobe", "-loglevel", "error", "-show_streams",
                               "-print_format", "json", path))["streams"][0]
     assert info["codec_name"] == "hevc" and info["pix_fmt"] == "yuv420p10le"
-    assert info["color_transfer"] == transfer
+    assert info.get("color_transfer") == transfer, (name, info.get("color_transfer"))
 
     def cli(*args):
         output = subprocess.check_output(["aegisub-cli", *args], env=env, timeout=30)
