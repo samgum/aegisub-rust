@@ -87,7 +87,7 @@ gh workflow run macos-universal.yml --ref main
 gh workflow run release.yml --ref main -f include_macos=true
 ```
 
-常规推送只运行 Linux、Windows 与 Android。macOS 由手动输入或标签触发。Android 使用 JDK 21、Gradle 8.10.2、cargo-ndk 和 Android NDK。[模拟器工作流](.github/workflows/android-smoke.yml)使用独立测试输入法，普通 APK 不含测试驱动。参见 [Android 验收记录](docs/audit-android.md)。
+常规推送只运行 Linux、Windows 与 Android。macOS 由手动输入或标签触发。Android 使用 JDK 21、Gradle 8.10.2、cargo-ndk 和 Android NDK。[模拟器工作流](.github/workflows/android-smoke.yml)使用独立测试输入法，普通 APK 不含测试驱动。参见 [Android 验收记录](docs/audit-android.md)和[模拟器原生视频截图](docs/screenshots/android-video.png)。
 
 已有桌面可执行文件时，可在足够大的显示器上运行 `aegisub-rust --screenshot-suite screenshots`。Linux CI 在 1920×1200 的 Xvfb 和软件 OpenGL 环境中采集窗口。**gui-screenshots** 产物包含 PNG 与播放测量，**command-dispatch** 记录隔离样例中的命令调用结果。命令注册、可触发和交互等价需要分别验证。当前证据和限制见[验收报告](docs/AUDIT_GAPS.md)。
 

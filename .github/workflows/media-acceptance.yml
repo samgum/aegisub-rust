@@ -1,0 +1,49 @@
+name: Release GUI media checks
+
+on:
+  workflow_dispatch:
+    inputs:
+      source_run:
+        description: Main CI run containing the packaged Linux release
+        required: true
+        type: string
+
+permissions:
+  actions: read
+  contents: read
+
+jobs:
+  media:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check artifact provenance
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SOURCE_RUN: ${{ inputs.source_run }}
+        run: |
+          [[ "$SOURCE_RUN" =~ ^[0-9]+$ ]]
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$SOURCE_RUN" |
+            jq -er --arg repo "$GITHUB_REPOSITORY" '
+              select(.path==".github/workflows/ci.yml" and .head_repository.full_name==$repo and
+              .head_branch=="main" and .event=="push") | .head_sha' > tested-commit.txt
+      - uses: actions/download-artifact@v4
+        with:
+          github-token: ${{ github.token }}
+          run-id: ${{ inputs.source_run }}
+          name: aegisub-rust-linux-x86_64
+          path: packages
+      - name: Install packaged editor and render HEVC clips through the live bridge
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y xvfb xauth ffmpeg libass9 libgl1-mesa-dri ./packages/*.deb
+          mkdir frames
+          cp tested-commit.txt frames/
+          timeout 240s xvfb-run -a -s "-screen 0 1920x1200x24" env LIBGL_ALWAYS_SOFTWARE=1 python3 tests/media_acceptance.py
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: media-evidence
+          path: frames/
+          if-no-files-found: error

@@ -24,6 +24,10 @@
 - `android-smoke.yml` 在手动触发时构建独立 x86_64 验收 APK。临时模拟器上的系统文件选择器读取 ASS，脚本点按真实编辑框，专用测试输入法先发拼音组合文本再提交中文。脚本从原始文件重新读取修改，然后验证 AudioTrack 播放头和系统 MP4 解码帧。仅上传 `android-emulator-evidence`，测试输入法及自动指令均不进入普通 APK。
 - 桌面测试覆盖保存确认、保存期间继续编辑、协作副本、失败路径、MKV 自动提示、共享 pull 播放器和磁盘缓存取消清理。Linux 测试用 FFmpeg 临时生成 MP4/AAC 并验证自动载入音频。各次运行以对应 Actions 的步骤、截图和产物为准。
 
+## 同一提交重新安装与复测
+
+[API 35 复测 52191059094](https://github.com/samgum/aegisub-rust/actions/runs/52191059094) 在全新模拟器直接编译并安装了 `63603b3` 的 x86_64 测试 APK，驱动与 APK 同版本，未复用早期测试构建。SAF 读写、点按、IME、音频播放头、视频关键帧和可见帧再次通过。已逐张复核四幅截图，音频标尺的末尾残字消失，测试音频与视频状态均已改为中文。[编辑](screenshots/android-edit.png) · [写回后的字幕](screenshots/android-grid.png) · [音频](screenshots/android-audio.png) · [视频](screenshots/android-video.png)
+
 ## 仍需实测或完善
 
 - x86_64 模拟器的自动化输入法不能代替物理 ARM64 手机上的中文键盘、候选栏、多指手势、系统返回键、音频焦点、蓝牙延迟和听感验证。播放头前进仅证明系统接收并消耗了采样。

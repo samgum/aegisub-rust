@@ -1,0 +1,79 @@
+"""Exercise real HEVC containers through a packaged GUI and its CLI in Xvfb."""
+from pathlib import Path
+from tempfile import TemporaryDirectory
+import json
+import os
+import subprocess
+import time
+
+
+def command(*argv):
+    return subprocess.check_output(argv, timeout=90)
+
+
+def ffmpeg(*args):
+    return command("ffmpeg", "-nostdin", "-loglevel", "error", *args)
+
+
+def check(directory, env, name, size, matrix, transfer, primaries, container):
+    path = directory / f"{name}.{container}"
+    # Encoded synthetic patterns test decoder selection and framing only.
+    ffmpeg("-f", "lavfi", "-i", f"testsrc2=size={size}:rate=24", "-frames:v", "8",
+           "-pix_fmt", "yuv420p10le", "-c:v", "libx265", "-preset", "ultrafast",
+           "-x265-params", "pools=2:frame-threads=1:keyint=4:log-level=error",
+           "-colorspace", matrix, "-color_primaries", primaries, "-color_trc", transfer,
+           "-tag:v", "hvc1", path)
+    info = json.loads(command("ffprobe", "-loglevel", "error", "-show_streams",
+                              "-print_format", "json", path))["streams"][0]
+    assert info["codec_name"] == "hevc" and info["pix_fmt"] == "yuv420p10le"
+    assert info["color_transfer"] == transfer
+
+    def cli(*args):
+        output = subprocess.check_output(["aegisub-cli", *args], env=env, timeout=30)
+        obj = json.loads(output)
+        assert obj["ok"], args[0]
+        return obj
+
+    cli("open", path)
+    status = cli("status")
+    assert status["video_loaded"]
+    w, h = status["video_width"], status["video_height"]
+    assert (w, h) == ((1920, 1080) if size == "3840x2160" else (640, 360))
+    samples = []
+    for frame in [1, 6, 1]:
+        assert cli("seek", "--frame", str(frame))["frame"] == frame
+        dest = Path("frames", f"{name}-{frame}.png").resolve()
+        shot = cli("capture", "--raw", "--output", dest)
+        assert (shot["width"], shot["height"]) == (w, h)
+        pixels = ffmpeg("-i", dest, "-vf", "scale=160:90", "-pix_fmt", "rgb24",
+                        "-f", "rawvideo", "pipe:1")
+        assert len(pixels) == 160 * 90 * 3 and max(pixels) - min(pixels) > 50
+        samples.append(pixels)
+    assert samples[0] == samples[2] and samples[0] != samples[1]
+    print(name, transfer, size, "->", w, h, "verified distinct frames and exact reverse seek", flush=True)
+    return {"fixture": name, "source": size, "transfer": transfer, "codec": info["codec_name"],
+            "container": container, "preview": [w, h], "frames": [1, 6, 1]}
+
+
+with TemporaryDirectory() as tmp:
+    root = Path(tmp)
+    discovery = root / "control_bridge.json"
+    env = dict(os.environ, XDG_CONFIG_HOME=tmp, XDG_DATA_HOME=tmp, XDG_CACHE_HOME=tmp,
+               XDG_STATE_HOME=tmp, AEGISUB_CONTROL_FILE=str(discovery))
+    gui = subprocess.Popen(["aegisub-rust"], env=env)
+    try:
+        for _ in range(200):
+            if discovery.is_file() and discovery.stat().st_size:
+                break
+            assert gui.poll() is None, "editor exited"
+            time.sleep(0.1)
+        assert discovery.exists(), "startup timeout"
+        results = [
+            check(root, env, "sdr", "640x360", "bt709", "bt709", "bt709", "mp4"),
+            check(root, env, "hlg", "640x360", "bt2020nc", "arib-std-b67", "bt2020", "mkv"),
+            check(root, env, "pq", "3840x2160", "bt2020nc", "smpte2084", "bt2020", "mp4"),
+        ]
+        Path("frames/results.json").write_text(json.dumps(results, indent=2), encoding="utf-8")
+    finally:
+        gui.terminate()
+        gui.wait(timeout=10)

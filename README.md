@@ -87,7 +87,7 @@ gh workflow run macos-universal.yml --ref main
 gh workflow run release.yml --ref main -f include_macos=true
 ```
 
-Regular pushes run Linux, Windows and Android. macOS is opt-in or tag-triggered. Android uses JDK 21, Gradle 8.10.2, cargo-ndk and Android NDK. The [emulator job](.github/workflows/android-smoke.yml) runs separately with a test input method that is excluded from distributable builds. [Android details](docs/audit-android.md) distinguish emulator results from physical device coverage.
+Regular pushes run Linux, Windows and Android. macOS is opt-in or tag-triggered. Android uses JDK 21, Gradle 8.10.2, cargo-ndk and Android NDK. The [emulator job](.github/workflows/android-smoke.yml) runs separately with a test input method that is excluded from distributable builds. [Android details](docs/audit-android.md) and a [native video capture](docs/screenshots/android-video.png) distinguish emulator results from physical device coverage.
 
 With an existing desktop executable, run `aegisub-rust --screenshot-suite screenshots` on a sufficiently large display. The Linux runner uses Xvfb at 1920×1200 and software OpenGL. The **gui-screenshots** artifact includes PNGs and a playback report. **command-dispatch** records observed effects for isolated command fixtures. Registration, dispatch and visual inspection provide different evidence. See [the audit](docs/AUDIT_GAPS.md) before relying on a particular workflow.
 

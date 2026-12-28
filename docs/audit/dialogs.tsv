@@ -836,7 +836,7 @@ preferences.cpp	710	wxDataViewCtrl	this, -1);
 preferences.cpp	713	wxDataViewColumn	_("Hotkey"), new HotkeyRenderer, 0, 125, wxALIGN_LEFT, wxCOL_SORTABLE | wxCOL_RESIZABLE));
 preferences.cpp	714	wxDataViewColumn	_("Command"), new CommandRenderer, 1, 250, wxALIGN_LEFT, wxCOL_SORTABLE | wxCOL_RESIZABLE));
 preferences.cpp	716	wxDataViewColumn	_("Hotkey"), new wxDataViewTextRenderer("string", wxDATAVIEW_CELL_EDITABLE), 0, 150, wxALIGN_LEFT, wxCOL_SORTABLE | wxCOL_RESIZABLE);
-preferences.cpp	719	wxDataViewColumn	_("Command"), new wxDataViewChoiceRenderer(get_hotkey_command_choices(model.get()), wxDATAVIEW_CELL_EDITABLE), 1, 250, wxALIGN_LEFT, wxCOL_SORTABLE | 
+preferences.cpp	719	wxDataViewColumn	_("Command"), new wxDataViewChoiceRenderer(get_hotkey_command_choices(model.get()), wxDATAVIEW_CELL_EDITABLE), 1, 250, wxALIGN_LEFT, wxCOL_SORTABLE |
 preferences.cpp	723	wxBoxSizer	wxHORIZONTAL);
 preferences.cpp	814	wxTreebook	this, -1, wxDefaultPosition, wxDefaultSize);
 preferences.cpp	839	wxBoxSizer	wxHORIZONTAL);
