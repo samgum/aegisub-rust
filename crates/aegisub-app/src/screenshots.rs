@@ -83,6 +83,7 @@ pub(crate) struct Suite {
     out: PathBuf,
     scene: usize,
     settled: usize,
+    opened_at: f64,
     waiting: bool,
 }
 
@@ -126,6 +127,7 @@ impl Suite {
             out,
             scene: 0,
             settled: 0,
+            opened_at: 0.0,
             waiting: false,
         }
     }
@@ -270,11 +272,12 @@ impl App for Suite {
             if let Some(img) = result {
                 let name = SCENES[self.scene];
                 let [w, h] = img.size;
+                let logical_width = w as f32 / ctx.pixels_per_point();
                 assert!(
                     match self.scene {
-                        0..=22 => w >= 1500,
-                        23..=27 => w < 860,
-                        _ => w >= 1200,
+                        0..=22 => logical_width >= 1500.0,
+                        23..=27 => logical_width < 860.0,
+                        _ => logical_width >= 1200.0,
                     },
                     "unexpected dimensions {w}x{h} for {name}"
                 );
@@ -299,15 +302,22 @@ impl App for Suite {
         }
         if self.settled == 0 {
             self.setup(ctx);
+            self.opened_at = ctx.input(|i| i.time);
         }
         self.app.update(ctx, frame);
         if self.app.state.video_state.texture.is_some() {
             self.settled += 1;
         }
-        if self.settled >= 6 && !self.waiting {
+        // Six frames can elapse in under 50 ms on a high refresh display.
+        // Wait for the actual egui transition instead of capturing translucent dialogs.
+        let elapsed = ctx.input(|i| i.time) - self.opened_at;
+        if self.settled >= 6
+            && elapsed >= f64::from(ctx.style().animation_time) + 0.12
+            && !self.waiting
+        {
             ctx.send_viewport_cmd(ViewportCommand::Screenshot);
             self.waiting = true;
         }
-        ctx.request_repaint();
+        ctx.request_repaint_after(std::time::Duration::from_millis(16));
     }
 }

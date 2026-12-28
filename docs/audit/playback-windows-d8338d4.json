@@ -1,0 +1,30 @@
+{
+  "displayed_frame_changes": 83,
+  "first_texture_ms": 355.0193,
+  "frame_interval_median_ms": 42.234500000000004,
+  "frame_interval_p95_ms": 48.6554,
+  "sample_seconds": 3.4772301,
+  "seek_frame_and_latency_ms": [
+    [
+      120,
+      193.128
+    ],
+    [
+      121,
+      16.154600000000002
+    ],
+    [
+      120,
+      8.481499999999999
+    ],
+    [
+      12,
+      178.5799
+    ],
+    [
+      100,
+      186.5907
+    ]
+  ],
+  "video": "1920x1080 H.264 24 fps"
+}

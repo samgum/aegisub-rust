@@ -8,7 +8,7 @@ The comparison uses [samgum/Aegisub 17f9fbf](https://github.com/samgum/Aegisub/t
 | Menus and keyboard | [Upstream bindings](../audit/bindings.tsv), [isolated dispatch](../audit/dispatch-aa046fe.tsv) | Physical keypads, menu mnemonics, modal focus and per-command UI outcomes |
 | Desktop UI | [Real workspace](../screenshots/01-zh-CN.png), [compact layout](../screenshots/29-laptop.png), preferences and dialog screenshots | Remaining dialogs, Windows and macOS scale factors, platform-specific widgets |
 | ASS, fonts, layout | [Font coverage and actual native backend](../audit-render.md) | Full libass image differential suite and complex script shaping |
-| Video | [Actual texture changes and seeks](../audit/playback-547c2c1.json), FFmpeg reference-frame comparisons and keyframe scans | Long files, nonuniform timestamps, rotation, HDR/HLG and Dolby Vision reference displays |
+| Video | [Windows](../audit/playback-windows-d8338d4.json) and [Linux](../audit/playback-linux-d8338d4.json) texture changes and seeks, FFmpeg reference-frame comparisons and keyframe scans | Long files, nonuniform timestamps, rotation, HDR/HLG and Dolby Vision reference displays |
 | Audio | Device and cache tests, spectrum and karaoke UI, Android playback head | Acoustic pitch and sync measurements across rates, long-form and Bluetooth latency |
 | Formats | [Independent readers and round trips](../audit-formats.md) | Apple Music importer, broadcast hardware and unusual TTML structures |
 | SGMY text tools | [ICU comparison](../audit-chinese.md), diagnostics and lyrics workbench | External SudachiPy dictionary versions, full corpus of language and layout cases |
