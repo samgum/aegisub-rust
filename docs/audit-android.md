@@ -28,6 +28,8 @@
 
 [API 35 复测 52191059094](https://github.com/samgum/aegisub-rust/actions/runs/52191059094) 在全新模拟器直接编译并安装了 `63603b3` 的 x86_64 测试 APK，驱动与 APK 同版本，未复用早期测试构建。SAF 读写、点按、IME、音频播放头、视频关键帧和可见帧再次通过。已逐张复核四幅截图，音频标尺的末尾残字消失，测试音频与视频状态均已改为中文。[编辑](screenshots/android-edit.png) · [写回后的字幕](screenshots/android-grid.png) · [音频](screenshots/android-audio.png) · [视频](screenshots/android-video.png)
 
+[1b19fc5 的整包复测](https://github.com/samgum/aegisub-rust/actions/runs/52194080707) 同样从源码构建验收 APK，测试驱动与程序同一版本。上述测试全部通过。检查了更新后的四张图、状态标记和保存后的原始 ASS 内容。
+
 ## 仍需实测或完善
 
 - x86_64 模拟器的自动化输入法不能代替物理 ARM64 手机上的中文键盘、候选栏、多指手势、系统返回键、音频焦点、蓝牙延迟和听感验证。播放头前进仅证明系统接收并消耗了采样。

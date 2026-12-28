@@ -34,3 +34,5 @@ Windows 安装器使用 Inno Setup 6.5+ [官方语言包](https://jrsoftware.org
 ## 扩展打包核查
 
 [8665f1e 手动 Release](https://github.com/samgum/aegisub-rust/actions/runs/52188922778) 的 Linux、Windows 及 Android 三个打包任务均成功。Android 通用 APK 内含 arm64-v8a、armeabi-v7a 和 x86_64 三套原生库。该次 macOS ARM64 任务未获得 GitHub 托管运行器，平台取消了该任务。新增[手动双架构工作流](../.github/workflows/macos-universal.yml)，使用 Intel Mac 测试并交叉构建 arm64，合并后用 lipo、codesign 和 hdiutil 核验。日常推送不启动 macOS。
+
+[第二轮双架构构建](https://github.com/samgum/aegisub-rust/actions/runs/52194035299) 已成功。首轮发现 lipo 的 -verify_arch 参数须位于输入文件之后，现已在两条 macOS 打包路径改正。Intel 测试、arm64 交叉构建、Intel 构建、双架构合并和镜像验证分开执行。最终产物为 Aegisub-Rust-3.5.1-macos-universal.dmg，使用临时签名。[三架构 Android Release](https://github.com/samgum/aegisub-rust/actions/runs/52194076974) 同样使用 1b19fc5 并已通过。

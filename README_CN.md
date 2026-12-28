@@ -1,6 +1,6 @@
 # Aegisub-Rust · SGMY 3.5.1
 
-[English](README.md) · [持续集成与安装包](https://github.com/samgum/aegisub-rust/actions/workflows/ci.yml) · [差距与验收报告](docs/AUDIT_GAPS.md)
+[English](README.md) · [持续集成与安装包](https://github.com/samgum/aegisub-rust/actions/workflows/ci.yml) · [差距与验收报告](docs/AUDIT_GAPS.md) · [本轮实测结果](docs/ACCEPTANCE.md)
 
 这是以 [samgum/Aegisub 的 SGMY 分支](https://github.com/samgum/Aegisub/tree/17f9fbf) 为参照的跨平台 Rust 字幕编辑器。项目目标是保留原版的编辑习惯、文件语义、命令、渲染效果与协作行为。工作区版本号沿用 3.5.1，完整还原仍在逐项验证。
 
@@ -19,7 +19,7 @@
 | Linux x86_64 | `Aegisub-Rust-3.5.1-linux-x86_64.deb` | 在满足包依赖的 Debian 系发行版运行 `sudo apt install ./Aegisub-Rust-3.5.1-linux-x86_64.deb`，从应用菜单或命令行启动。 |
 | Linux 完整包 | `Aegisub-Rust-3.5.1-linux-x86_64.tar.gz` | 用 `tar -xzf` 解压，在目录中执行 `./aegisub-rust`。系统需提供兼容的 glibc、OpenGL、窗口和音频运行库。 |
 | Android | `Aegisub-Rust-3.5.1-android-arm64-v8a.apk` | 在 ARM64 设备上打开 APK，或运行 `adb install -r Aegisub-Rust-3.5.1-android-arm64-v8a.apk`。Release 另有 `-android-universal.apk`，覆盖 arm64-v8a、armeabi-v7a 和 x86_64。 |
-| macOS Apple Silicon | `Aegisub-Rust-3.5.1-macos-arm64.dmg` | 手动或标签构建生成后，打开镜像并将 `Aegisub-Rust.app` 拖到“应用程序”。另有[双架构工作流](.github/workflows/macos-universal.yml)面向 Intel 与 Apple Silicon。当前配置为临时签名，尚无 Developer ID 签名与公证。 |
+| macOS Intel / Apple Silicon | `Aegisub-Rust-3.5.1-macos-universal.dmg` | 打开[已验证的双架构镜像](https://github.com/samgum/aegisub-rust/actions/runs/52194035299)并将 `Aegisub-Rust.app` 拖到“应用程序”。[双架构工作流](.github/workflows/macos-universal.yml)同时构建两个架构，单独的 ARM64 任务用 `-macos-arm64.dmg` 后缀。当前配置为临时签名，尚无 Developer ID 签名与公证。 |
 
 **Android CI 包仅供测试。** 测试包使用单独包名 `org.sgmy.aegisub.test` 与公开的 Android 测试签名。建议用测试文件体验，只从可信运行记录获取更新。配置私有签名的发行包使用 `org.sgmy.aegisub`。详见[打包、签名与卸载核验](docs/audit-packaging.md)。
 

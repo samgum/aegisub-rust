@@ -1,6 +1,6 @@
 # Aegisub-Rust · SGMY 3.5.1
 
-[简体中文](README_CN.md) · [GitHub Actions](https://github.com/samgum/aegisub-rust/actions/workflows/ci.yml) · [Audit and acceptance evidence](docs/AUDIT_GAPS.md)
+[简体中文](README_CN.md) · [GitHub Actions](https://github.com/samgum/aegisub-rust/actions/workflows/ci.yml) · [Audit and acceptance evidence](docs/AUDIT_GAPS.md) · [Acceptance results](docs/ACCEPTANCE.md)
 
 A cross-platform subtitle editor built in Rust against [samgum/Aegisub](https://github.com/samgum/Aegisub/tree/17f9fbf). The reference is the SGMY fork. The goal is to preserve the editing workflow, command names, file semantics, rendering and collaboration behavior. Compatibility remains under active verification. The workspace version follows the reference version and does not certify complete parity.
 
@@ -19,7 +19,7 @@ Open a completed [CI run](https://github.com/samgum/aegisub-rust/actions/workflo
 | Linux x86_64 | `Aegisub-Rust-3.5.1-linux-x86_64.deb` | Use `sudo apt install ./Aegisub-Rust-3.5.1-linux-x86_64.deb` on a compatible Debian-family distribution. Launch from the application menu or run `aegisub-rust`. |
 | Linux archive | `Aegisub-Rust-3.5.1-linux-x86_64.tar.gz` | Extract with `tar -xzf`, enter the extracted directory and run `./aegisub-rust`. The host supplies glibc, OpenGL, window system and audio libraries. |
 | Android | `Aegisub-Rust-3.5.1-android-arm64-v8a.apk` | Open the APK on an ARM64 device or run `adb install -r Aegisub-Rust-3.5.1-android-arm64-v8a.apk`. The Release job also builds `-android-universal.apk` for arm64-v8a, armeabi-v7a and x86_64. |
-| macOS Apple Silicon | `Aegisub-Rust-3.5.1-macos-arm64.dmg` | When available from a manual or tag run, open the image and drag `Aegisub-Rust.app` to Applications. The separate [universal workflow](.github/workflows/macos-universal.yml) targets Intel and Apple Silicon in one disk image. The bundle uses an ad hoc signature. Developer ID signing and notarization are outstanding. |
+| macOS Intel / Apple Silicon | `Aegisub-Rust-3.5.1-macos-universal.dmg` | Open the [verified disk image](https://github.com/samgum/aegisub-rust/actions/runs/52194035299) and drag `Aegisub-Rust.app` to Applications. The [universal workflow](.github/workflows/macos-universal.yml) builds both slices. The ARM64-only job uses the suffix `-macos-arm64.dmg`. The bundle uses an ad hoc signature. Developer ID signing and notarization are outstanding. |
 
 **Android CI builds are for testing.** The isolated package `org.sgmy.aegisub.test` uses the public Android test identity. Use disposable documents and install updates from a verified run. A private distribution identity uses the separate package `org.sgmy.aegisub`. See [packaging and signature checks](docs/audit-packaging.md).
 

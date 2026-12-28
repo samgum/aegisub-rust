@@ -19,6 +19,8 @@
 |持久化与移动端|应用构造只读默认值，未见 eframe::App::save。窄屏网格最小 480px。Android 仅有启动意图读取，未证实 Kotlin 到 Rust 的选取、原位写回或回放。|
 |打包|CI 桌面端只上传两个程序，Android 为 Debug，Release 无完整签名链。缺正式 Windows 安装程序、Debian、DMG 和截图实跑。|
 
+参见[最新程序与安装包验收记录](ACCEPTANCE.md)，包含构建号与适用范围。
+
 ## 实际运行与复查
 
 ### 视频、字体和排版
